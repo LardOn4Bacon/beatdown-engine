@@ -54,7 +54,8 @@ beatdown [--data DIR] [--windowed] [--headless] [--frames N]
          [--screenshot FILE] [--base 640x480|800x600] [--bindings FILE]
          [--viewer] [--sprite PATH] [--frame N] [--sheet FILE]
          [--map PATH] [--camera X,Y] [--overview FILE] [--overview-scale N]
-         [--bench N]
+         [--bench N] [--units on|off] [--demo] [--anim-time MS]
+         [--anim-test FILE] [--anim-bank N]
 ```
 
 `--data` accepts the game root or the installer folder `Program_Executable_Files`. Names are matched without case. `--headless` uses SDL's dummy video driver. `--frames` exits after N frames (headless defaults to 1). `--screenshot` writes the logical frame, not the scaled window, as a PNG.
@@ -64,12 +65,15 @@ beatdown [--data DIR] [--windowed] [--headless] [--frames N]
 ```text
 beatdown --viewer --headless --data DIR --sprite res/sample.csp --frame 0 --screenshot out.png
 beatdown --viewer --headless --data DIR --sprite res/sample.csp --frames 4 --sheet out.png
-beatdown --map PATH --headless --camera X,Y --screenshot out.png
-beatdown --map PATH --headless --overview out.png --overview-scale N
-beatdown --map PATH --headless --bench N
+beatdown --map PATH --units on --headless --camera X,Y --screenshot out.png
+beatdown --map PATH --units on --headless --overview out.png --overview-scale N
+beatdown --map PATH --units on --headless --bench N
+beatdown --data DIR --anim-test out.png --anim-bank 0 --anim-time MS
 ```
 
 `--map` draws the play area. The right stick, d-pad, and the cursor near a screen edge scroll the camera, clamped to the map. Back, Select, or F2 toggles the cell and flag overlay. The MAPS menu lists `.map` files under the data folder. `--overview` writes the whole play area, scaled down so the longer side stays within 4096 unless `--overview-scale` asks for a factor. `--bench N` prints average and 95th-percentile milliseconds for N frames.
+
+`--units on` draws each used unit record from `res/alforno.23` in pass 1, before that cell's walls, and adds `blood.csp`, `bloodspt.csp`, and `molotov.csp` when the record asks for them. `--units off` leaves the map bare. The default draws units when those files are present. `--demo` cycles every unit through its actions and directions while the camera controls keep working. `--anim-test` writes one bank as eight directions by six action slots, with the frame chosen by the timing table in `beatdown.exe`. `--anim-time` freezes that clock for a screenshot or the sheet.
 
 `--frame` is the file-order frame index. `--frames` with `--sheet` is how many of those frames to put in the grid (0 means every frame). Sprites are drawn integer-scaled with nearest filtering inside the 640x480 view. The record has no hotspot, so none is drawn.
 

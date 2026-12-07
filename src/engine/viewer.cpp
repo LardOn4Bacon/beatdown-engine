@@ -680,7 +680,7 @@ void Viewer::Draw(Framebuffer& fb) const {
     int dir = 0;
     int layer = 0;
     SplitBankSprite(sprite_index_, bank, slot, dir, layer);
-    sprite_line += " B" + std::to_string(bank) + " S" + std::to_string(slot) + " D" + std::to_string(dir) + " L" +
+    sprite_line += " B" + std::to_string(bank) + " " + ActionName(slot) + " " + FacingName(dir) + " L" +
                    std::to_string(layer);
   } else if (kind_ == Kind::Csp) {
     sprite_line += " GROUP " + std::to_string(sprite_index_);

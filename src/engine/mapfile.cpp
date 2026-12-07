@@ -123,11 +123,22 @@ Result<MissionMap> ParseMap(const uint8_t* data, size_t size) {
     }
     unit.state = data[at + 0x22];
     unit.owner = data[at + 0x24];
+    unit.running = data[at + 0x2d];
     uint16_t hp_raw = 0;
-    if (!ReadU16(data, size, at + 0x36, hp_raw)) {
+    uint16_t max_hp_raw = 0;
+    if (!ReadU16(data, size, at + 0x36, hp_raw) || !ReadU16(data, size, at + 0x38, max_hp_raw)) {
       return Result<MissionMap>::Fail("map unit " + std::to_string(i) + " hit points could not be read");
     }
     unit.hp = static_cast<int16_t>(hp_raw);
+    unit.max_hp = static_cast<int16_t>(max_hp_raw);
+    unit.type = data[at + 0x8c];
+    unit.facing = data[at + 0x8d];
+    unit.overlay = data[at + 0x8e];
+    unit.frame = data[at + 0x8f];
+    unit.overlay_gate = data[at + 0x91];
+    unit.selected = data[at + 0x92];
+    unit.effect_frame = data[at + 0x93];
+    unit.effect_kind = data[at + 0xa0];
     unit.used = unit.state < 0xFE;
   }
 

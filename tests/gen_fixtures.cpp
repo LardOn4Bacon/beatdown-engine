@@ -12,6 +12,11 @@ int main(int argc, char** argv) {
     std::cerr << error << '\n';
     return 1;
   }
+  const std::string units = synthetic::WriteUnitDemo(argv[1]);
+  if (!units.empty()) {
+    std::cerr << units << '\n';
+    return 1;
+  }
   std::cout << "fixtures: " << argv[1] << '\n';
   return 0;
 }

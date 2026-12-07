@@ -4,6 +4,7 @@
 // Nothing here is game data.
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -262,6 +263,15 @@ struct SynthUnit {
   uint8_t owner = 0;
   uint8_t state = 0;
   int16_t hp = 1;
+  int16_t max_hp = 0;
+  uint8_t type = 0;
+  uint8_t facing = 0;
+  uint8_t frame = 0;
+  uint8_t running = 0;
+  uint8_t selected = 0;
+  uint8_t effect_kind = 0;
+  uint8_t effect_frame = 0;
+  uint8_t overlay_gate = 0;
 };
 
 struct SynthMap {
@@ -348,7 +358,16 @@ inline std::vector<uint8_t> MakeMap(const SynthMap& map) {
     PokeU16(out, at + 0x04, unit.y);
     out[at + 0x22] = unit.state;
     out[at + 0x24] = unit.owner;
+    out[at + 0x2d] = unit.running;
     PokeU16(out, at + 0x36, static_cast<uint16_t>(unit.hp));
+    PokeU16(out, at + 0x38, static_cast<uint16_t>(unit.max_hp));
+    out[at + 0x8c] = unit.type;
+    out[at + 0x8d] = unit.facing;
+    out[at + 0x8f] = unit.frame;
+    out[at + 0x91] = unit.overlay_gate;
+    out[at + 0x92] = unit.selected;
+    out[at + 0x93] = unit.effect_frame;
+    out[at + 0xa0] = unit.effect_kind;
   }
   for (int slot = 0; slot < 216; ++slot) {
     bool listed = false;
@@ -384,6 +403,53 @@ inline std::vector<uint8_t> MakeLmp(uint8_t fill, const std::vector<std::pair<in
     out[static_cast<size_t>(cell.first)] = cell.second;
   }
   return out;
+}
+
+struct Mark {
+  int x = 0;
+  int y = 0;
+  int index = 1;
+};
+
+inline std::vector<uint8_t> MarkerFrame(int width, int height, const std::vector<Mark>& marks) {
+  std::vector<int16_t> pixels(static_cast<size_t>(width * height), -1);
+  for (const Mark& mark : marks) {
+    pixels[static_cast<size_t>(mark.y * width + mark.x)] = static_cast<int16_t>(mark.index);
+  }
+  return EncodeRecord(width, height, pixels);
+}
+
+inline std::vector<uint8_t> MakeBank(const std::vector<std::pair<int, std::vector<uint8_t>>>& painted) {
+  const std::vector<uint8_t> blank = EmptyRecord();
+  std::vector<const std::vector<uint8_t>*> slots(768, &blank);
+  for (const auto& item : painted) {
+    if (item.first >= 0 && item.first < 768) {
+      slots[static_cast<size_t>(item.first)] = &item.second;
+    }
+  }
+  std::vector<uint8_t> bank;
+  for (int i = 0; i < 768; ++i) {
+    bank.insert(bank.end(), slots[static_cast<size_t>(i)]->begin(), slots[static_cast<size_t>(i)]->end());
+  }
+  return bank;
+}
+
+inline std::vector<uint8_t> MakeCsp(uint16_t group, const std::vector<std::vector<uint8_t>>& records) {
+  std::vector<uint8_t> out;
+  WriteU16(out, group);
+  for (const std::vector<uint8_t>& record : records) {
+    out.insert(out.end(), record.begin(), record.end());
+  }
+  return out;
+}
+
+inline std::vector<uint8_t> MakeTimingExe(const std::array<uint16_t, 13>& row0) {
+  constexpr size_t kOffset = 0x433d50;
+  std::vector<uint8_t> exe(kOffset + 18 * 26, 0);
+  for (int word = 0; word < 13; ++word) {
+    PokeU16(exe, kOffset + static_cast<size_t>(word) * 2, row0[static_cast<size_t>(word)]);
+  }
+  return exe;
 }
 
 inline std::vector<uint8_t> MakeGamelt() {
@@ -430,6 +496,64 @@ inline std::string WriteSampleTree(const std::filesystem::path& root) {
   if (const std::string err = WriteBytes(root / "maps" / "day.cti", cti); !err.empty()) {
     return err;
   }
+  if (const std::string err = WriteBytes(root / "maps" / "sample.map", MakeMap(map)); !err.empty()) {
+    return err;
+  }
+  return {};
+}
+
+// Synthetic unit sprites for the map fixture. Not game data: one 84x90 marker,
+// empty effect frames, and a timing table of chosen numbers at the file offset.
+inline std::string WriteUnitDemo(const std::filesystem::path& root) {
+  std::error_code ec;
+  std::filesystem::create_directories(root / "res", ec);
+  std::filesystem::create_directories(root / "maps", ec);
+  if (ec) {
+    return "cannot create unit fixture directories";
+  }
+  const auto marker = MarkerFrame(84, 90, {Mark{42, 70, 1}});
+  const auto bank = MakeBank({{0, marker}});
+  if (const std::string err = WriteBytes(root / "res" / "alforno.23", MakeContainer({bank})); !err.empty()) {
+    return err;
+  }
+  const auto blood_px = MarkerFrame(84, 90, {Mark{0, 0, 2}});
+  std::vector<std::vector<uint8_t>> blood(8, EmptyRecord());
+  blood[0] = blood_px;
+  if (const std::string err = WriteBytes(root / "res" / "blood.csp", MakeCsp(8, blood)); !err.empty()) {
+    return err;
+  }
+  std::vector<std::vector<uint8_t>> pools(64, EmptyRecord());
+  pools[0] = blood_px;
+  if (const std::string err = WriteBytes(root / "res" / "bloodspt.csp", MakeCsp(8, pools)); !err.empty()) {
+    return err;
+  }
+  const auto bottle = MarkerFrame(32, 35, {Mark{0, 0, 2}});
+  std::vector<std::vector<uint8_t>> bottles(64, EmptyRecord());
+  bottles[0] = bottle;
+  if (const std::string err = WriteBytes(root / "res" / "molotov.csp", MakeCsp(8, bottles)); !err.empty()) {
+    return err;
+  }
+  std::array<uint16_t, 13> row{};
+  row[1] = 100;
+  row[2] = 40;
+  row[3] = 80;
+  row[4] = 200;
+  row[5] = 90;
+  if (const std::string err = WriteBytes(root / "beatdown.exe", MakeTimingExe(row)); !err.empty()) {
+    return err;
+  }
+  SynthMap map;
+  map.w = 1;
+  map.h = 1;
+  map.play = {0};
+  map.tileset = "day.til";
+  map.title = "SAMPLE";
+  map.briefing = "LINE";
+  SynthUnit unit;
+  unit.slot = 0;
+  unit.hp = 8;
+  unit.max_hp = 10;
+  map.units.push_back(unit);
   if (const std::string err = WriteBytes(root / "maps" / "sample.map", MakeMap(map)); !err.empty()) {
     return err;
   }

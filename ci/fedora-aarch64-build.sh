@@ -92,10 +92,14 @@ cmake --build build -j"$(nproc)"
 ctest --test-dir build --output-on-failure
 ./build/gen_fixtures /tmp/ci-fixtures
 ./build/beatdown --headless --base 640x480 \
-  --data /tmp/ci-fixtures --map maps/sample.map --camera 0,0 \
+  --data /tmp/ci-fixtures --map maps/sample.map --units on --camera 0,0 \
   --screenshot /tmp/beatdown-shot.png
 file /tmp/beatdown-shot.png | grep -q 'PNG image'
 od -An -t x1 -N 8 /tmp/beatdown-shot.png | grep -q '89 50 4e 47'
+./build/beatdown --headless \
+  --data /tmp/ci-fixtures \
+  --anim-test /tmp/anim-sheet.png --anim-bank 0 --anim-time 0
+file /tmp/anim-sheet.png | grep -q 'PNG image'
 
 if ! ldd build/beatdown | grep -E -q '/usr/local/.*/libSDL2'; then
   echo "beatdown was not linked to /usr/local SDL 2.32." >&2

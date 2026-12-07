@@ -1,0 +1,271 @@
+#pragma once
+
+#include "engine/cti.hpp"
+#include "engine/mapfile.hpp"
+#include "engine/palette.hpp"
+#include "engine/result.hpp"
+#include "engine/sprites.hpp"
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace bd {
+
+// Unit sprites, placement and timing.
+// docs/formats/map-objects.md, docs/formats/sprite-container.md,
+// docs/formats/map.md, plus decoder answers dated 2026-12-07 (spec PR pending).
+// Anything still missing is a named constant marked provisional or not decoded yet.
+
+inline constexpr int kUnitSubcell = 33;
+
+// Screen placement. qx is the left edge of the cell's 64x48 ground diamond.
+// qy is the diamond's top minus the tile z (byte +2; 96 on flat ground).
+//   left = qx + (fx - fy) * 32 / 33 - kUnitPlaceDx
+//   top  = qy + (fx + fy) * 24 / 33 + kUnitPlaceDy
+// fx = x % 33, fy = y % 33.
+// On flat ground these leave the foot about 13 px below the sub-cell point.
+// provisional, decoder guess.
+inline constexpr int kUnitPlaceDx = 9;
+inline constexpr int kUnitPlaceDy = 39;
+
+// Foot inside the 84x90 frame. provisional, decoder guess (about).
+inline constexpr int kUnitFootX = 42;
+inline constexpr int kUnitFootY = 70;
+
+// Selection box inside the frame. The range is read as inclusive.
+// provisional, decoder guess.
+inline constexpr int kSelectX0 = 24;
+inline constexpr int kSelectY0 = 10;
+inline constexpr int kSelectX1 = 60;
+inline constexpr int kSelectY1 = 71;
+
+// Health bar origin inside the frame. The spec names the point, not the size.
+// One pixel tall, on that row, so it does not cover the foot at about y 70.
+// The width is not in the spec. provisional, decoder guess.
+inline constexpr int kHealthBarX = 22;
+inline constexpr int kHealthBarY = 68;
+inline constexpr int kHealthBarW = 38;
+inline constexpr int kHealthBarH = 1;
+
+// Molotov is 32x35 and is drawn centered at (x - 16, y - 17), where (x, y) is
+// the unit top-left shared with blood, bloodspt and the outline.
+// provisional, decoder guess: the center point is that top-left.
+inline constexpr int kMolotovShiftX = 16;
+inline constexpr int kMolotovShiftY = 17;
+
+// Attack frames 1, 3 and 5 carry the muzzle flash in the sprite itself.
+// decoder answer 2026-12-07, spec PR pending. No separate flash record is named.
+inline constexpr int kAttackMuzzleFrames[] = {1, 3, 5};
+
+inline bool AttackMuzzle(int frame) {
+  for (int value : kAttackMuzzleFrames) {
+    if (value == frame) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Unit-type table. docs/formats/map-objects.md rules data.
+// decoder answer 2026-12-07, spec PR pending: exe 0x433d50, 18 rows of 13 u16.
+// The numbers are not in the spec, so they are read from beatdown.exe as data.
+// This constant is a file offset. It is not executed.
+inline constexpr uint32_t kUnitTimingOffset = 0x433d50;
+inline constexpr int kUnitTimingRows = 18;
+inline constexpr int kUnitTimingWords = 13;
+
+// Word 1 walk ms/frame, word 2 run ms/frame, word 3 idle ms/frame,
+// word 4 walk ms/cell, word 5 run ms/cell. Word 0 is not named.
+inline constexpr int kTimingWordWalkFrame = 1;
+inline constexpr int kTimingWordRunFrame = 2;
+inline constexpr int kTimingWordIdleFrame = 3;
+inline constexpr int kTimingWordWalkStep = 4;
+inline constexpr int kTimingWordRunStep = 5;
+
+// Attack and death frame periods are not in the known words.
+// provisional, not decoded yet.
+inline constexpr int kAttackFrameMs = 120;
+inline constexpr int kDeathFrameMs = 120;
+
+// The loader writes 220 into +0xa1. Used here as the effect frame period.
+// provisional, decoder guess.
+inline constexpr int kEffectFrameMs = 220;
+
+// Used only when beatdown.exe is not in the data folder.
+// provisional, not decoded yet. These are not the game's numbers.
+inline constexpr uint16_t kPlaceholderWalkFrameMs = 100;
+inline constexpr uint16_t kPlaceholderRunFrameMs = 40;
+inline constexpr uint16_t kPlaceholderIdleFrameMs = 80;
+inline constexpr uint16_t kPlaceholderWalkStepMs = 200;
+inline constexpr uint16_t kPlaceholderRunStepMs = 90;
+
+// A stored period of 0 would advance on every check. Clamped at use.
+// provisional, decoder guess.
+inline constexpr int kMinFramePeriodMs = 1;
+
+struct UnitPlace {
+  int cell_x = 0;
+  int cell_y = 0;
+  int qx = 0;
+  int qy = 0;
+  int left = 0;
+  int top = 0;
+};
+
+struct UnitTimingRow {
+  uint16_t walk_frame_ms = 0;
+  uint16_t run_frame_ms = 0;
+  uint16_t idle_frame_ms = 0;
+  uint16_t walk_step_ms = 0;
+  uint16_t run_step_ms = 0;
+};
+
+struct UnitTiming {
+  bool from_exe = false;
+  std::array<UnitTimingRow, kUnitTimingRows> rows{};
+
+  const UnitTimingRow& ForType(int type) const {
+    if (type < 0 || type >= kUnitTimingRows) {
+      return rows[0];
+    }
+    return rows[static_cast<size_t>(type)];
+  }
+};
+
+struct ActionChoice {
+  int slot = 0;
+  bool lock_corpse = false;
+  bool bloodspt = false;
+  bool known = true;
+};
+
+struct DemoPose {
+  int slot = 0;
+  int dir = 0;
+  int frame = 0;
+  bool corpse = false;
+  bool blood = false;
+  bool molotov = false;
+  int overlay_frame = 0;
+};
+
+struct AnimSheet {
+  int width = 0;
+  int height = 0;
+  std::vector<uint8_t> pixels;
+  int frame[kBankSlots][kBankDirs]{};
+  int period_ms[kBankSlots]{};
+  bool attack_muzzle = false;
+  std::string label;
+};
+
+struct UnitRequest {
+  bool draw = false;
+  bool required = false;
+  bool demo = false;
+};
+
+// owner 0-3, type 0-9 -> bank owner*10 + type.
+// owner 4, type 10-17 -> bank 30 + type (banks 40-47).
+// docs/formats/map-objects.md. Returns -1 when the pair is not in that table.
+int UnitBank(int owner, int type);
+
+UnitPlace PlaceUnit(int world_x, int world_y, int tile_z);
+
+// A frame advances when now - last > period, last starting at 0 and then
+// stepping by the period. Returns how many advances have happened by `now`.
+int64_t FramesAdvanced(int64_t now, int period);
+int AnimFrame(int start, int64_t now, int period);
+int PeriodForSlot(const UnitTimingRow& row, int slot);
+
+// Gang banks leave slot 3 empty (sprite-container.md). A running gang unit
+// keeps the walk slot. provisional, decoder guess.
+ActionChoice ChooseAction(int state, bool running, bool bank_has_run);
+
+DemoPose DemoPoseAt(const UnitTimingRow& row, int64_t now, int base_dir);
+
+UnitTiming PlaceholderTiming();
+Result<UnitTiming> ParseUnitTiming(const uint8_t* exe, size_t size);
+
+struct UnitLoad {
+  bool missing = false;
+  std::string error;
+  std::string note;
+};
+
+class UnitLayer {
+ public:
+  bool on = false;
+  bool demo = false;
+  bool timing_from_exe = false;
+  std::string timing_note;
+  int used = 0;
+
+  std::string Bind(const MissionMap& map, const Tileset& tiles);
+  void GrowBounds(int& min_x, int& min_y, int& max_x, int& max_y) const;
+
+  std::string PaintCell(uint8_t* pixels, int dest_w, int dest_h, int origin_x, int origin_y, int scale, int cell_x,
+                        int cell_y, int tile_z, int64_t time_ms, const Palette& palette) const;
+
+  const UnitTiming& timing() const { return timing_; }
+  int bank_count() const { return static_cast<int>(banks_.size()); }
+  const std::vector<Frame>& blood() const { return blood_; }
+  const std::vector<Frame>& bloodspt() const { return bloodspt_; }
+  const std::vector<Frame>& molotov() const { return molotov_; }
+  const Palette& palette() const { return palette_; }
+
+  std::string TakeBanks(std::vector<std::vector<FrameRecord>> banks, std::vector<Frame> blood,
+                        std::vector<Frame> bloodspt, std::vector<Frame> molotov, UnitTiming timing, Palette palette);
+
+  friend Result<AnimSheet> RenderAnimSheet(const UnitLayer& layer, int bank, int64_t time_ms);
+
+ private:
+  struct View {
+    int world_x = 0;
+    int world_y = 0;
+    int cell_x = 0;
+    int cell_y = 0;
+    int file_z = 0;
+    int state = 0;
+    int owner = 0;
+    int type = 0;
+    int facing = 0;
+    int frame = 0;
+    bool running = false;
+    bool selected = false;
+    int hp = 0;
+    int max_hp = 0;
+    int effect_kind = 0;
+    int effect_frame = 0;
+    int bank = 0;
+  };
+
+  struct Slot {
+    bool ready = false;
+    Frame frame;
+  };
+
+  const Frame* Sprite(int bank, int slot, int dir, int frame, int layer, std::string& error) const;
+  bool BankHasRun(int bank) const;
+
+  std::vector<std::vector<FrameRecord>> banks_;
+  std::vector<uint8_t> has_run_;
+  mutable std::vector<std::vector<Slot>> cache_;
+  std::vector<Frame> blood_;
+  std::vector<Frame> bloodspt_;
+  std::vector<Frame> molotov_;
+  UnitTiming timing_;
+  Palette palette_;
+  std::vector<View> views_;
+  std::vector<std::vector<int>> cells_;
+  int grid_w_ = 0;
+  int grid_h_ = 0;
+};
+
+UnitLoad LoadUnitLayer(UnitLayer& layer, const std::string& beside, const std::string& root, bool require_timing);
+
+Result<AnimSheet> RenderAnimSheet(const UnitLayer& layer, int bank, int64_t time_ms);
+
+} // namespace bd
