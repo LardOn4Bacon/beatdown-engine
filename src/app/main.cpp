@@ -1,6 +1,7 @@
 #include "engine/app.hpp"
 #include "engine/log.hpp"
 
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -13,16 +14,19 @@ void PrintUsage() {
       << "                [--screenshot FILE] [--base 640x480|800x600] [--bindings FILE]\n"
       << "                [--viewer] [--sprite PATH] [--frame N] [--sheet FILE]\n"
       << "                [--map PATH] [--camera X,Y] [--overview FILE] [--overview-scale N]\n"
-      << "                [--bench N]\n"
+      << "                [--bench N] [--units on|off] [--demo] [--anim-time MS]\n"
+      << "                [--anim-test FILE] [--anim-bank N]\n"
       << "\n"
       << "Point --data at a folder of Beatdown files you legally own. The folder may be\n"
       << "the game root or Program_Executable_Files. --viewer browses palettes and sprites.\n"
-      << "--map draws a mission map. --overview writes the whole play area.\n"
+      << "--map draws a mission map. --units on draws the map's units. --demo cycles them.\n"
+      << "--overview writes the whole play area. --anim-test writes one unit's sheet.\n"
       << "Headless: --viewer --headless --data DIR --sprite PATH --frame N --screenshot OUT\n"
       << "          --viewer --headless --data DIR --sprite PATH --frames N --sheet OUT\n"
-      << "          --map PATH --headless --camera X,Y --screenshot OUT\n"
-      << "          --map PATH --headless --overview OUT --overview-scale N\n"
-      << "          --map PATH --headless --bench N\n";
+      << "          --map PATH --units on --headless --camera X,Y --screenshot OUT\n"
+      << "          --map PATH --units on --headless --overview OUT --overview-scale N\n"
+      << "          --map PATH --units on --headless --bench N\n"
+      << "          --data DIR --anim-test OUT --anim-bank N --anim-time MS\n";
 }
 
 bool ParseCamera(const std::string& text, int& x, int& y) {
@@ -129,6 +133,40 @@ int main(int argc, char** argv) {
         return 2;
       }
       options.overview_scale = static_cast<int>(parsed);
+    } else if (arg == "--units") {
+      const std::string value = need("--units");
+      if (value == "on") {
+        options.units = bd::UnitMode::On;
+      } else if (value == "off") {
+        options.units = bd::UnitMode::Off;
+      } else {
+        bd::Log("--units must be on or off");
+        return 2;
+      }
+    } else if (arg == "--demo") {
+      options.demo = true;
+    } else if (arg == "--anim-test") {
+      options.anim_test = need("--anim-test");
+    } else if (arg == "--anim-time") {
+      const std::string value = need("--anim-time");
+      char* end = nullptr;
+      const long long parsed = std::strtoll(value.c_str(), &end, 10);
+      if (end == value.c_str() || *end != '\0' || parsed < 0) {
+        bd::Log("--anim-time needs a non-negative integer");
+        return 2;
+      }
+      options.anim_time_ms = static_cast<int64_t>(parsed);
+      options.anim_time_set = true;
+    } else if (arg == "--anim-bank") {
+      const std::string value = need("--anim-bank");
+      char* end = nullptr;
+      const long parsed = std::strtol(value.c_str(), &end, 10);
+      if (end == value.c_str() || *end != '\0' || parsed < 0) {
+        bd::Log("--anim-bank needs a non-negative integer");
+        return 2;
+      }
+      options.anim_bank = static_cast<int>(parsed);
+      options.anim_bank_set = true;
     } else if (arg == "--bench") {
       const std::string value = need("--bench");
       char* end = nullptr;
@@ -168,6 +206,26 @@ int main(int argc, char** argv) {
   if ((options.camera_set || !options.overview.empty() || options.bench_set || options.overview_scale > 0) &&
       options.map.empty()) {
     bd::Log("--camera, --overview, --overview-scale, and --bench require --map");
+    PrintUsage();
+    return 2;
+  }
+  if ((options.units != bd::UnitMode::Auto || options.demo) && options.map.empty()) {
+    bd::Log("--units and --demo require --map");
+    PrintUsage();
+    return 2;
+  }
+  if (options.anim_bank_set && options.anim_test.empty()) {
+    bd::Log("--anim-bank requires --anim-test");
+    PrintUsage();
+    return 2;
+  }
+  if (options.anim_time_set && options.map.empty() && options.anim_test.empty()) {
+    bd::Log("--anim-time requires --map or --anim-test");
+    PrintUsage();
+    return 2;
+  }
+  if (options.viewer && options.demo) {
+    bd::Log("--viewer and --demo are separate modes");
     PrintUsage();
     return 2;
   }

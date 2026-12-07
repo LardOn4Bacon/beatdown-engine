@@ -219,12 +219,47 @@ int Run(const Options& options) {
   }
 
   MapSession maps;
+  if (options.units == UnitMode::On) {
+    maps.units.draw = true;
+    maps.units.required = true;
+  } else if (options.units == UnitMode::Off) {
+    maps.units.draw = false;
+    maps.units.required = false;
+  } else {
+    maps.units.draw = true;
+    maps.units.required = false;
+  }
+  maps.units.demo = options.demo;
   if (!payload.empty()) {
     const std::string map_root_error = maps.SetRoot(payload);
     if (!map_root_error.empty()) {
       Log(map_root_error);
       return 1;
     }
+  }
+  if (!options.anim_test.empty()) {
+    if (payload.empty()) {
+      Log("--anim-test needs --data");
+      return 1;
+    }
+    UnitLayer anim_layer;
+    const UnitLoad anim_load = LoadUnitLayer(anim_layer, "", payload);
+    if (anim_load.missing) {
+      Log("unit sprites not found: alforno.23, blood.csp, bloodspt.csp, molotov.csp");
+      return 1;
+    }
+    if (!anim_load.error.empty()) {
+      Log(anim_load.error);
+      return 1;
+    }
+    const Result<AnimSheet> anim_sheet = RenderAnimSheet(anim_layer, options.anim_bank, options.anim_time_ms);
+    if (!anim_sheet ||
+        !WritePng(options.anim_test, anim_sheet.value.width, anim_sheet.value.height, anim_sheet.value.pixels.data())) {
+      Log("anim-test failed: " + (anim_sheet ? options.anim_test : anim_sheet.error));
+      return 1;
+    }
+    Log("anim-test: " + options.anim_test + " " + std::to_string(anim_sheet.value.width) + "x" +
+        std::to_string(anim_sheet.value.height) + " " + anim_sheet.value.label);
   }
   if (!options.map.empty()) {
     const std::string map_error =
@@ -273,8 +308,8 @@ int Run(const Options& options) {
     }
     Log(BenchLine(stats));
   }
-  const bool batch_only = (options.bench_set || !options.overview.empty()) && options.screenshot.empty() &&
-                           options.frames <= 0 && options.headless;
+  const bool batch_only = (options.bench_set || !options.overview.empty() || !options.anim_test.empty()) &&
+                           options.screenshot.empty() && options.frames <= 0 && options.headless;
   if (batch_only) {
     return code;
   }
@@ -383,7 +418,7 @@ int Run(const Options& options) {
   HoldAxis list_axis;
   bool logged_scale = false;
   double render_ms = 0;
-  int64_t map_time_ms = 0;
+  int64_t map_time_ms = options.anim_time_set ? options.anim_time_ms : 0;
 
   int frame_limit = options.frames;
   if (options.headless && frame_limit <= 0) {
@@ -614,8 +649,16 @@ int Run(const Options& options) {
     view.osk = &osk;
     if (maps.active && !(view.osk && view.osk->open) && !viewer.open) {
       const auto paint_start = clock::now();
-      maps.Draw(fb, fps, render_ms, view.cursor_x, view.cursor_y, map_time_ms, !options.headless);
+      const std::string draw_error =
+          maps.Draw(fb, fps, render_ms, view.cursor_x, view.cursor_y, map_time_ms, !options.headless);
       render_ms = std::chrono::duration<double, std::milli>(clock::now() - paint_start).count();
+      if (!draw_error.empty()) {
+        Log(draw_error);
+        if (options.headless) {
+          code = 1;
+          quit = true;
+        }
+      }
       if (menu.open) {
         DrawMenu(fb, menu);
       }
@@ -636,7 +679,9 @@ int Run(const Options& options) {
         DrawMapList(fb, maps.names, maps.list_index);
       }
     }
-    map_time_ms += static_cast<int64_t>(dt * 1000.0);
+    if (!options.anim_time_set) {
+      map_time_ms += static_cast<int64_t>(dt * 1000.0);
+    }
 
     SDL_UpdateTexture(texture, nullptr, fb.pixels(), fb.pitch());
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);

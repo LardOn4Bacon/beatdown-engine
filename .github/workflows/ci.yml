@@ -32,8 +32,11 @@ jobs:
           ./build/gen_fixtures build/ci-fixtures
           ./build/beatdown --headless --base 640x480 \
             --data build/ci-fixtures \
-            --map maps/sample.map --camera 0,0 \
+            --map maps/sample.map --units on --camera 0,0 \
             --screenshot dist/headless-screenshot.png
+          ./build/beatdown --headless \
+            --data build/ci-fixtures \
+            --anim-test dist/anim-sheet.png --anim-bank 0 --anim-time 0
           python3 - <<'PY'
           from pathlib import Path
           data = Path("dist/headless-screenshot.png").read_bytes()
@@ -41,6 +44,11 @@ jobs:
           assert int.from_bytes(data[16:20], "big") == 640
           assert int.from_bytes(data[20:24], "big") == 480
           print(f"screenshot {len(data)} bytes 640x480")
+          sheet = Path("dist/anim-sheet.png").read_bytes()
+          assert sheet[:8] == b"\x89PNG\r\n\x1a\n", sheet[:8]
+          assert int.from_bytes(sheet[16:20], "big") == 8 * 84 + 7
+          assert int.from_bytes(sheet[20:24], "big") == 6 * 90 + 5
+          print(f"anim sheet {len(sheet)} bytes")
           PY
 
       - name: Package

@@ -45,10 +45,10 @@ FrameSize FixedSpriteSize(std::string_view filename) {
   // decoder answer 2026-12-07, spec PR pending.
   const std::string base = BaseName(filename);
   if (base == "alforno.23" || base == "blood.csp" || base == "bloodspt.csp") {
-    return FrameSize{84, 90};
+    return FrameSize{kAlfornoWidth, kAlfornoHeight};
   }
   if (base == "molotov.csp") {
-    return FrameSize{32, 35};
+    return FrameSize{kMolotovWidth, kMolotovHeight};
   }
   return {};
 }
@@ -71,7 +71,8 @@ Result<CspFile> ParseCsp(const uint8_t* data, size_t size, int width, int height
     return Result<CspFile>::Fail("csp group count could not be read");
   }
   if (group == 0) {
-    return Result<CspFile>::Fail("csp records-per-group is 0");
+    // decoder answer 2026-12-07, spec PR pending: a group size of 0 is read as 1.
+    group = 1;
   }
   auto records = SplitFrameRecords(data + 2, size - 2);
   if (!records) {

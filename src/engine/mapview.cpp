@@ -148,12 +148,28 @@ std::string BenchLine(const BenchStats& stats) {
   return text;
 }
 
+std::string MapRenderer::SetUnitLayer(UnitLayer layer) {
+  if (!loaded_) {
+    return "map is not loaded";
+  }
+  const std::string error = layer.Bind(map_, tiles_);
+  if (!error.empty()) {
+    return error;
+  }
+  layer.on = true;
+  units_ = std::move(layer);
+  bounds_ = base_bounds_;
+  units_.GrowBounds(bounds_.min_x, bounds_.min_y, bounds_.max_x, bounds_.max_y);
+  return {};
+}
+
 std::string MapRenderer::Load(MissionMap map, Tileset tiles, Palette palette, const LightMap* light, const GameLt* lut,
                               const GameTr* gametr) {
   loaded_ = false;
   has_light_ = false;
   has_lut_ = false;
   has_gametr_ = false;
+  units_ = {};
   cache_a_.clear();
   cache_b_.clear();
   if (tiles.defs.size() != static_cast<size_t>(kTileDefs)) {
@@ -248,6 +264,7 @@ std::string MapRenderer::Load(MissionMap map, Tileset tiles, Palette palette, co
       }
     }
   }
+  base_bounds_ = bounds_;
   loaded_ = true;
   return {};
 }
@@ -435,6 +452,15 @@ std::string MapRenderer::Paint(uint8_t* pixels, int dest_w, int dest_h, int orig
         const TileDef& def = tiles_.defs[static_cast<size_t>(shown)];
         const int sx = (x - y) * kHalfW;
         const int sy = (x + y) * kHalfH;
+        if (pass == 1 && units_.on) {
+          // docs/formats/map.md: in pass 1, units are queued before the cell's pass-1 layers,
+          // so a wall in the same cell covers a unit standing in it.
+          const std::string unit_error =
+              units_.PaintCell(pixels, dest_w, dest_h, origin_x, origin_y, scale, x, y, def.z, time_ms, palette_);
+          if (!unit_error.empty()) {
+            return unit_error;
+          }
+        }
         for (int layer_i = 0; layer_i < def.layer_count; ++layer_i) {
           const TileLayer& layer = def.layers[layer_i];
           if (layer.pass < pass) {
@@ -598,7 +624,8 @@ std::string MapRenderer::Bench(int frames, int view_w, int view_h, BenchStats& s
   return {};
 }
 
-std::string LoadMapFiles(MapRenderer& renderer, const std::string& map_path, const std::string& data_root) {
+std::string LoadMapFiles(MapRenderer& renderer, const std::string& map_path, const std::string& data_root,
+                        UnitRequest units) {
   std::string path = map_path;
   std::error_code ec;
   if (!std::filesystem::is_regular_file(path, ec) || ec) {
@@ -694,7 +721,31 @@ std::string LoadMapFiles(MapRenderer& renderer, const std::string& map_path, con
     tr_store = std::move(parsed_tr.value);
     gametr = &tr_store;
   }
-  return renderer.Load(std::move(map.value), std::move(tiles.value), std::move(palette.value), light, lut, gametr);
+  const std::string loaded =
+      renderer.Load(std::move(map.value), std::move(tiles.value), std::move(palette.value), light, lut, gametr);
+  if (!loaded.empty() || !units.draw) {
+    return loaded;
+  }
+  UnitLayer layer;
+  layer.demo = units.demo;
+  const UnitLoad sprites = LoadUnitLayer(layer, map_dir, data_root);
+  if (!sprites.error.empty()) {
+    return sprites.error;
+  }
+  if (sprites.missing) {
+    if (units.required) {
+      return "unit sprites not found: alforno.23, blood.csp, bloodspt.csp, molotov.csp";
+    }
+    Log("units off: alforno.23, blood.csp, bloodspt.csp or molotov.csp was not found");
+    return {};
+  }
+  const std::string bound = renderer.SetUnitLayer(std::move(layer));
+  if (!bound.empty()) {
+    return bound;
+  }
+  Log("units " + std::to_string(renderer.unit_count()) + (units.demo ? " demo" : "") + " timing " +
+      renderer.unit_timing());
+  return {};
 }
 
 std::string MapSession::SetRoot(const std::string& data_dir) {
@@ -733,7 +784,7 @@ void MapSession::PlaceCamera(int view_w, int view_h, bool camera_set, MapCamera 
 
 std::string MapSession::OpenPath(const std::string& map_path, int view_w, int view_h, bool camera_set,
                                  MapCamera camera) {
-  const std::string error = LoadMapFiles(renderer_, map_path, root);
+  const std::string error = LoadMapFiles(renderer_, map_path, root, units);
   if (!error.empty()) {
     active = false;
     return error;
@@ -780,10 +831,10 @@ void MapSession::Scroll(float dx, float dy, float cursor_x, float cursor_y, int 
   cam_y = std::clamp(cam_y, static_cast<float>(lo.y), static_cast<float>(hi.y));
 }
 
-void MapSession::Draw(Framebuffer& fb, double fps, double render_ms, int cursor_x, int cursor_y, int64_t time_ms,
-                      bool chrome) const {
+std::string MapSession::Draw(Framebuffer& fb, double fps, double render_ms, int cursor_x, int cursor_y,
+                             int64_t time_ms, bool chrome) const {
   if (!renderer_.loaded()) {
-    return;
+    return {};
   }
   MapCamera camera;
   camera.x = static_cast<int>(std::floor(cam_x));
@@ -791,10 +842,10 @@ void MapSession::Draw(Framebuffer& fb, double fps, double render_ms, int cursor_
   const std::string error = renderer_.Draw(fb, camera, time_ms);
   if (!error.empty()) {
     DrawText(fb, 8, 8, error, kBad, 1);
-    return;
+    return error;
   }
   if (!chrome && !debug) {
-    return;
+    return {};
   }
   if (chrome) {
     char status[80];
@@ -833,6 +884,7 @@ void MapSession::Draw(Framebuffer& fb, double fps, double render_ms, int cursor_
   if (chrome) {
     Crosshair(fb, cursor_x, cursor_y);
   }
+  return {};
 }
 
 void DrawMapList(Framebuffer& fb, const std::vector<std::string>& names, int index) {

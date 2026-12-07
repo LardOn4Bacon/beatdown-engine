@@ -47,6 +47,7 @@ add_library(beatdown_engine STATIC
   src/engine/cti.cpp
   src/engine/mapfile.cpp
   src/engine/mapview.cpp
+  src/engine/units.cpp
   src/engine/app.cpp
 )
 
@@ -67,7 +68,7 @@ enable_testing()
 add_executable(gen_fixtures tests/gen_fixtures.cpp)
 target_include_directories(gen_fixtures PRIVATE ${CMAKE_SOURCE_DIR}/tests)
 
-add_executable(beatdown_tests tests/test_engine.cpp tests/test_formats.cpp)
+add_executable(beatdown_tests tests/test_engine.cpp tests/test_formats.cpp tests/test_units.cpp)
 target_include_directories(beatdown_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
 target_link_libraries(beatdown_tests PRIVATE beatdown_engine)
 target_compile_definitions(beatdown_tests PRIVATE
@@ -124,7 +125,54 @@ add_test(NAME map_bench
     --map maps/sample.map
     --bench 4
 )
-set_tests_properties(map_headless map_overview map_bench PROPERTIES
+add_test(NAME map_units
+  COMMAND beatdown
+    --headless
+    --base 640x480
+    --data ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    --map maps/sample.map
+    --units on
+    --camera 0,0
+    --screenshot ${CMAKE_CURRENT_BINARY_DIR}/map-units.png
+)
+add_test(NAME map_units_overview
+  COMMAND beatdown
+    --headless
+    --data ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    --map maps/sample.map
+    --units on
+    --overview ${CMAKE_CURRENT_BINARY_DIR}/map-units-overview.png
+    --overview-scale 1
+)
+add_test(NAME map_units_bench
+  COMMAND beatdown
+    --headless
+    --data ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    --map maps/sample.map
+    --units on
+    --bench 3
+)
+add_test(NAME map_units_demo
+  COMMAND beatdown
+    --headless
+    --base 640x480
+    --data ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    --map maps/sample.map
+    --units on
+    --demo
+    --anim-time 640
+    --frames 1
+    --screenshot ${CMAKE_CURRENT_BINARY_DIR}/map-units-demo.png
+)
+add_test(NAME anim_sheet
+  COMMAND beatdown
+    --headless
+    --data ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    --anim-test ${CMAKE_CURRENT_BINARY_DIR}/anim-sheet.png
+    --anim-bank 0
+    --anim-time 201
+)
+set_tests_properties(map_headless map_overview map_bench map_units map_units_overview map_units_bench map_units_demo anim_sheet PROPERTIES
   DEPENDS gen_fixtures
   ENVIRONMENT "SDL_VIDEODRIVER=dummy"
 )

@@ -38,9 +38,21 @@ struct MapUnit {
   uint16_t id = 0;
   uint16_t x = 0;
   uint16_t y = 0;
+  // +0x22 action. 0 idle, 1-2 walk, 3-4 attack, 0x16 hit, 0x17-0x18 dead, 0xFE unused.
   uint8_t state = 0;
   uint8_t owner = 0;
+  uint8_t running = 0;
   int16_t hp = 0;
+  int16_t max_hp = 0;
+  uint8_t type = 0;
+  uint8_t facing = 0;
+  uint8_t frame = 0;
+  uint8_t selected = 0;
+  uint8_t effect_kind = 0;
+  uint8_t effect_frame = 0;
+  uint8_t overlay = 0;
+  // +0x91. The spec says an extra sprite is drawn when this is not 0. Not decoded yet.
+  uint8_t overlay_gate = 0;
   bool used = false;
 };
 

@@ -208,7 +208,16 @@ void TestCspAndBank() {
   CHECK(csp.value.frames[3].pixels == synthetic::SampleFrame3());
 
   const uint8_t zero_group[] = {0x00, 0x00};
-  CHECK(!bd::ParseCsp(zero_group, sizeof zero_group));
+  const auto zero = bd::ParseCsp(zero_group, sizeof zero_group);
+  CHECK(zero);
+  CHECK(zero.value.records_per_group == 1);
+  CHECK(zero.value.frames.empty());
+  const uint8_t zero_record[] = {0x00, 0x00, 0x00, 0x00};
+  const auto zero_one = bd::ParseCsp(zero_record, sizeof zero_record);
+  CHECK(zero_one);
+  CHECK(zero_one.value.records_per_group == 1);
+  CHECK(zero_one.value.frames.size() == 1);
+  CHECK(zero_one.value.frames[0].empty);
   CHECK(!bd::ParseCsp(csp_bytes.data(), 1));
 
   auto mismatched = synthetic::EncodeRecord(2, 2, {1, 2, 3, 4});

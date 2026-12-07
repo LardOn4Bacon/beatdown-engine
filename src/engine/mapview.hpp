@@ -6,6 +6,7 @@
 #include "engine/palette.hpp"
 #include "engine/result.hpp"
 #include "engine/rle.hpp"
+#include "engine/units.hpp"
 
 #include <cstdint>
 #include <string>
@@ -47,14 +48,18 @@ struct BenchStats {
 };
 
 // Isometric map. Draw order and anchors follow docs/formats/map.md.
-// Unit sprites are not drawn: their screen offset is still a guess.
+// Units are queued in pass 1, before that cell's pass-1 layers.
 class MapRenderer {
  public:
   std::string Load(MissionMap map, Tileset tiles, Palette palette, const LightMap* light, const GameLt* lut,
                    const GameTr* gametr);
+  std::string SetUnitLayer(UnitLayer layer);
 
   bool loaded() const { return loaded_; }
   bool has_gametr() const { return has_gametr_; }
+  bool units_on() const { return units_.on; }
+  int unit_count() const { return units_.used; }
+  const std::string& unit_timing() const { return units_.timing_note; }
   const MissionMap& map() const { return map_; }
   const MapBounds& bounds() const { return bounds_; }
 
@@ -85,6 +90,8 @@ class MapRenderer {
   MissionMap map_;
   Tileset tiles_;
   Palette palette_;
+  UnitLayer units_;
+  MapBounds base_bounds_{};
   LightMap light_;
   GameLt lut_;
   bool has_light_ = false;
@@ -105,6 +112,7 @@ struct MapSession {
   std::string root;
   float cam_x = 0.f;
   float cam_y = 0.f;
+  UnitRequest units{};
 
   std::string SetRoot(const std::string& data_dir);
   // camera_set uses camera as the view top-left before clamping.
@@ -112,8 +120,8 @@ struct MapSession {
   std::string OpenListed(int view_w, int view_h);
   void Close();
   void Scroll(float dx, float dy, float cursor_x, float cursor_y, int view_w, int view_h, float dt, float speed);
-  void Draw(Framebuffer& fb, double fps, double render_ms, int cursor_x, int cursor_y, int64_t time_ms,
-            bool chrome) const;
+  std::string Draw(Framebuffer& fb, double fps, double render_ms, int cursor_x, int cursor_y, int64_t time_ms,
+                   bool chrome) const;
 
   const MapRenderer& renderer() const { return renderer_; }
 
@@ -123,7 +131,8 @@ struct MapSession {
   MapRenderer renderer_;
 };
 
-std::string LoadMapFiles(MapRenderer& renderer, const std::string& map_path, const std::string& data_root);
+std::string LoadMapFiles(MapRenderer& renderer, const std::string& map_path, const std::string& data_root,
+                        UnitRequest units = {});
 void DrawMapList(Framebuffer& fb, const std::vector<std::string>& names, int index);
 std::string BenchLine(const BenchStats& stats);
 
