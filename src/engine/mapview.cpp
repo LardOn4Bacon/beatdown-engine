@@ -196,6 +196,7 @@ void MapRenderer::ApplyPoses(const std::vector<UnitPose>& poses) {
     unit.x = static_cast<uint16_t>(x);
     unit.y = static_cast<uint16_t>(y);
     unit.facing = static_cast<uint8_t>(pose.facing & 7);
+    unit.frame = static_cast<uint8_t>(pose.frame & 7);
     unit.state = static_cast<uint8_t>(pose.state);
     unit.running = pose.running ? 1 : 0;
     unit.selected = pose.selected ? 1 : 0;

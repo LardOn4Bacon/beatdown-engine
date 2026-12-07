@@ -203,9 +203,12 @@ struct UnitPose {
   int world_x = 0;
   int world_y = 0;
   int facing = 0;
+  int frame = 0;
   int state = 0;
   bool running = false;
   bool selected = false;
+  // When set, the frame is the live clock (idle pause included), not AnimFrame.
+  bool live_frame = false;
 };
 
 // owner 0-3, type 0-9 -> bank owner*10 + type.
@@ -280,6 +283,7 @@ class UnitLayer {
     int type = 0;
     int facing = 0;
     int frame = 0;
+    bool live_frame = false;
     bool running = false;
     bool selected = false;
     int hp = 0;

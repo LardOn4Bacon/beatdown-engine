@@ -65,14 +65,11 @@ synthetic::SynthUnit PlayerAt(int slot, int cell_x, int cell_y) {
 }
 
 void TestFlagsAndFacing() {
-  CHECK(bd::CellBlocked(0x21));
-  CHECK(bd::CellBlocked(0x21 | 0x02));
-  CHECK(!bd::CellBlocked(0x01));
-  CHECK(!bd::CellBlocked(0x20));
-  CHECK(!bd::CellBlocked(0x02));
-  CHECK(!bd::CellBlocked(0x08));
-  CHECK(!bd::CellBlocked(0x10));
-  CHECK(!bd::CellBlocked(0x12));
+  CHECK(bd::HasMoveBits(0x11, 0x11));
+  CHECK(bd::HasMoveBits(0x09, 0x09));
+  CHECK(bd::HasMoveBits(0x39, 0x21));
+  CHECK(!bd::HasMoveBits(0x10, 0x11));
+  CHECK(!bd::HasMoveBits(0x08, 0x09));
   CHECK(bd::FacingForStep(1, 0) == 0);
   CHECK(bd::FacingForStep(1, 1) == 1);
   CHECK(bd::FacingForStep(0, 1) == 2);
@@ -82,55 +79,63 @@ void TestFlagsAndFacing() {
   CHECK(bd::FacingForStep(0, -1) == 6);
   CHECK(bd::FacingForStep(1, -1) == 7);
 
-  const uint8_t row[3] = {0, 1, 0};
-  CHECK(!bd::FindRoute(3, 1, row, 0, 0, 2, 0).reached);
-  const uint8_t open[3] = {0, 0, 0};
-  const bd::Route straight = bd::FindRoute(3, 1, open, 0, 0, 2, 0);
+  const uint16_t open[3] = {0, 0, 0};
+  const bd::Route straight = bd::FindRoute(3, 1, open, nullptr, 0, 0, 2, 0);
   CHECK(straight.reached);
   CHECK(straight.cells.size() == 3);
-
-  const bd::Tileset tiles = MakeTiles({Def(0, 0), Def(1, 0x02)});
-  std::vector<uint16_t> line = {0, 1, 0};
-  bd::Playfield across;
-  across.Reset(MakeMission(3, 1, line, {PlayerAt(0, 0, 0)}), tiles, bd::PlaceholderTiming());
-  const bd::UnitPlace box = bd::PlaceUnit(0, 0, 96);
-  across.Click(box.left + 30, box.top + 20, false);
-  CHECK(across.Order(2, 0, false));
-  const std::vector<bd::GridCell> through = across.route(0);
-  CHECK(through.size() == 2);
-  CHECK(through[0].x == 1);
-  CHECK(across.unspecced_cells() == 1);
+  const uint16_t edge[3] = {0, 0x11, 0};
+  CHECK(!bd::FindRoute(3, 1, edge, nullptr, 0, 0, 2, 0).reached);
+  const uint16_t bare[3] = {0, 0x10, 0};
+  CHECK(bd::FindRoute(3, 1, bare, nullptr, 0, 0, 2, 0).reached);
+  const uint16_t dest[2] = {0, 0x21};
+  CHECK(!bd::FindRoute(2, 1, dest, nullptr, 0, 0, 1, 0).reached);
+  const uint16_t gate[3] = {0, 0x21, 0};
+  CHECK(bd::FindRoute(3, 1, gate, nullptr, 2, 0, 0, 0).reached);
+  CHECK(!bd::FindRoute(3, 1, gate, nullptr, 0, 0, 2, 0).reached);
+  const uint16_t solid[3] = {0, 0x39, 0};
+  CHECK(!bd::FindRoute(3, 1, solid, nullptr, 0, 0, 2, 0).reached);
+  std::vector<uint16_t> wide(40, 0);
+  CHECK(bd::FindRoute(40, 1, wide.data(), nullptr, 0, 0, 39, 0).reached);
+  std::vector<uint16_t> huge(600, 0);
+  CHECK(!bd::FindRoute(600, 1, huge.data(), nullptr, 0, 0, 599, 0).reached);
+  int roll = 0;
+  CHECK(bd::NextRand(1, roll) != 1);
+  CHECK(roll == 41);
+  CHECK(bd::IdleGap(20000, roll) == 20000 - 41);
+  CHECK(bd::IdleGap(1, roll) == 0);
 }
 
-void TestAroundWall() {
+void TestAroundFence() {
+  // A fence: 0x11 on x=3, y=0..2 closes the +x edge of those cells.
   std::vector<uint16_t> play(8 * 5, 0);
   for (int y = 0; y <= 2; ++y) {
     play[static_cast<size_t>(y * 8 + 3)] = 1;
   }
-  // An unspecced edge flag sits on the detour and must stay walkable.
-  play[static_cast<size_t>(3 * 8 + 2)] = 2;
-  const bd::Tileset tiles = MakeTiles({Def(0, 0), Def(1, 0x21), Def(2, 0x02)});
+  const bd::Tileset tiles = MakeTiles({Def(0, 0), Def(1, 0x11)});
   bd::Playfield playfield;
   playfield.Reset(MakeMission(8, 5, play, {PlayerAt(0, 1, 1)}), tiles, bd::PlaceholderTiming());
-  CHECK(playfield.unspecced_cells() == 1);
-  CHECK(playfield.note().find("engine choice") != std::string::npos);
+  CHECK(playfield.note().find("pathing.md") != std::string::npos);
 
   const bd::UnitPlace place = bd::PlaceUnit(33, 33, 96);
   const int hx = (place.left + bd::kSelectX0 + place.left + bd::kSelectX1) / 2;
   const int hy = (place.top + bd::kSelectY0 + place.top + bd::kSelectY1) / 2;
   playfield.Click(hx, hy, false);
   CHECK(playfield.selected(0));
-  CHECK(playfield.selected_count() == 1);
 
   CHECK(playfield.Order(6, 1, false));
   const std::vector<bd::GridCell> path = playfield.route(0);
   CHECK(path.size() >= 2);
   bool detour = false;
+  int prev_x = 1;
+  int prev_y = 1;
   for (const bd::GridCell& cell : path) {
-    CHECK(!(cell.x == 3 && cell.y <= 2));
+    const bool crosses = prev_y == cell.y && prev_y <= 2 && ((prev_x == 3 && cell.x == 4) || (prev_x == 4 && cell.x == 3));
+    CHECK(!crosses);
     if (cell.y != 1) {
       detour = true;
     }
+    prev_x = cell.x;
+    prev_y = cell.y;
   }
   CHECK(detour);
   CHECK(playfield.state(0) == 1);
@@ -140,11 +145,17 @@ void TestAroundWall() {
   const int step = playfield.step_ms(0);
   playfield.Tick(step - 1);
   CHECK(playfield.cell_x(0) == 1);
-  CHECK(!playfield.idle(0));
   int guard = 0;
+  int seen_x = 1;
+  int seen_y = 1;
   while (!playfield.idle(0) && guard < 40) {
     playfield.Tick(step);
-    CHECK(!(playfield.cell_x(0) == 3 && playfield.cell_y(0) <= 2));
+    const int x = playfield.cell_x(0);
+    const int y = playfield.cell_y(0);
+    const bool crosses = seen_y == y && y <= 2 && ((seen_x == 3 && x == 4) || (seen_x == 4 && x == 3));
+    CHECK(!crosses);
+    seen_x = x;
+    seen_y = y;
     ++guard;
   }
   CHECK(playfield.idle(0));
@@ -152,6 +163,43 @@ void TestAroundWall() {
   CHECK(playfield.cell_y(0) == 1);
   CHECK(playfield.state(0) == 0);
   CHECK(guard > 2);
+}
+
+void TestOccupiedWait() {
+  bd::UnitTiming timing = bd::PlaceholderTiming();
+  timing.rows[0].walk_step_ms = 800;
+  const bd::Tileset tiles = MakeTiles({Def(0, 0)});
+  synthetic::SynthUnit mover = PlayerAt(0, 0, 0);
+  synthetic::SynthUnit blocker = PlayerAt(1, 2, 1);
+  bd::Playfield playfield;
+  playfield.Reset(MakeMission(6, 3, std::vector<uint16_t>(18, 0), {mover, blocker}), tiles, timing);
+
+  const bd::UnitPlace mover_box = bd::PlaceUnit(0, 0, 96);
+  playfield.Click(mover_box.left + 30, mover_box.top + 20, false);
+  CHECK(playfield.Order(4, 0, false));
+  CHECK(!playfield.route(0).empty());
+
+  playfield.Tick(bd::kOrderGapMs);
+  playfield.Deselect();
+  const bd::UnitPlace block_box = bd::PlaceUnit(2 * 33, 33, 96);
+  playfield.Click(block_box.left + 30, block_box.top + 20, false);
+  CHECK(playfield.Order(2, 0, false));
+
+  // The mover's first step ends at t=800. By then the blocker has crossed into (2,0).
+  playfield.Tick(800 - bd::kOrderGapMs);
+  CHECK(playfield.waiting(0));
+  CHECK(playfield.cell_x(0) == 1);
+  CHECK(playfield.state(0) == 0);
+  CHECK(playfield.cell_x(1) == 2);
+  CHECK(playfield.cell_y(1) == 0);
+
+  playfield.Tick(bd::kPlayerWaitMs);
+  // now is 800 + 2000 = 2800. Player re-paths only once more than 2000 ms have passed.
+  CHECK(playfield.waiting(0));
+  playfield.Tick(1);
+  CHECK(!playfield.waiting(0));
+  CHECK(playfield.idle(0));
+  CHECK(playfield.cell_x(0) == 1);
 }
 
 void TestStepTimeAndOrders() {
@@ -178,6 +226,7 @@ void TestStepTimeAndOrders() {
   CHECK(playfield.facing(0) == 1);
   playfield.Stop();
   CHECK(playfield.idle(0));
+  playfield.Tick(bd::kOrderGapMs);
 
   playfield.Deselect();
   const bd::UnitPlace run_box = bd::PlaceUnit(0, 66, 96);
@@ -194,6 +243,7 @@ void TestStepTimeAndOrders() {
   CHECK(playfield.idle(1));
 
   playfield.Deselect();
+  playfield.Tick(bd::kOrderGapMs);
   playfield.Click(walker_box.left + 30, walker_box.top + 20, false);
   CHECK(playfield.Order(2, 0, false));
   playfield.Tick(10);
@@ -202,7 +252,9 @@ void TestStepTimeAndOrders() {
   CHECK(playfield.state(0) == 0);
   CHECK(playfield.cell_x(0) != 2);
 
+  playfield.Tick(bd::kOrderGapMs);
   playfield.Order(1, 0, false);
+  playfield.Tick(bd::kOrderGapMs);
   CHECK(playfield.Order(3, 0, true));
   const std::vector<bd::GridCell> queued = playfield.route(0);
   CHECK(!queued.empty());
@@ -313,7 +365,7 @@ void TestAimAndPixels() {
   for (int y = synthetic::kPlayWallY0; y <= synthetic::kPlayWallY1; ++y) {
     cells[static_cast<size_t>(y * synthetic::kPlayW + synthetic::kPlayWallX)] = 1;
   }
-  const bd::Tileset tiles = MakeTiles({Def(0, 0), Def(1, 0x21)});
+  const bd::Tileset tiles = MakeTiles({Def(0, 0), Def(1, 0x11)});
   bd::MapRenderer renderer;
   CHECK(renderer
             .Load(MakeMission(synthetic::kPlayW, synthetic::kPlayH, cells, {PlayerAt(0, synthetic::kPlayUnitX, synthetic::kPlayUnitY)}),
@@ -371,7 +423,8 @@ void TestAimAndPixels() {
 
 int TestPlay() {
   TestFlagsAndFacing();
-  TestAroundWall();
+  TestAroundFence();
+  TestOccupiedWait();
   TestStepTimeAndOrders();
   TestSelectGroups();
   TestScript();

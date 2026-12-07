@@ -626,7 +626,7 @@ inline std::string WritePlayMap(const std::filesystem::path& root) {
     defs.push_back(def);
   };
   add(0, 0);
-  add(1, 0x21);
+  add(1, 0x11);
   add(2, 0x02);
   add(3, 0x08);
   add(4, 0x10);

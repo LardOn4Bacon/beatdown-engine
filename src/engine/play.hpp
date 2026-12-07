@@ -12,17 +12,26 @@
 
 namespace bd {
 
-// Player orders. docs/rules/units.md for step time, docs/formats/cti.md for
-// the blocked-cell flag, docs/formats/map-objects.md for facing and for owner
-// 0 as the single-player gang. The search itself is not in those documents.
+// Player orders. Movement follows docs/rules/pathing.md. Step time and the
+// idle pause follow docs/rules/units.md. Owner 0 is the single-player gang
+// (docs/formats/map-objects.md, docs/rules/ai.md).
 
 inline constexpr int kPlayerOwner = 0;
 inline constexpr int kControlGroups = 2;
-inline constexpr uint16_t kBlockedFlag = 0x21;
-// cti.md: 0x02 and 0x12 are guesses, 0x08 and 0x10 are untraced. Not walls.
-inline constexpr uint16_t kUnspeccedPassBits = 0x02 | 0x08 | 0x10 | 0x12;
 
-// Drawn over the map so a headless shot can see the route. Not from the spec.
+// docs/rules/pathing.md sections 2 and 3.
+inline constexpr int kStraightCost = 2;
+inline constexpr int kDiagonalCost = 4;
+inline constexpr int kSearchLimit = 500;
+inline constexpr int kPathCap = 800;
+inline constexpr int kPlayerWaitMs = 2000;
+inline constexpr int kOtherWaitMs = 3000;
+inline constexpr int kOrderGapMs = 500;
+inline constexpr int kFormationPx = 133;
+inline constexpr uint16_t kSolidFlags = 0x39;
+
+// Path marks are a screen overlay so a headless shot can show the route.
+// The rules do not name a path graphic.
 inline constexpr Color kPathColor{64, 196, 255, 255};
 
 struct GridCell {
@@ -41,17 +50,24 @@ struct PathBenchStats {
   double ms = 0;
 };
 
-// True only when both bits of 0x21 are set. docs/formats/cti.md.
-bool CellBlocked(uint16_t flags);
-
 // 8 directions, 0 = +x (down-right), clockwise. docs/formats/map-objects.md.
 int FacingForStep(int dx, int dy);
 
-// A* on the cell grid, 8-way, one cost per step (diagonal and orthogonal take
-// the same time, units.md). No corner cutting. Engine choice, not original.
-Route FindRoute(int width, int height, const uint8_t* blocked, int sx, int sy, int gx, int gy);
+// Both bits of `mask` are set. Edge masks include 0x01, so a bare 0x10 or 0x08
+// does not count. docs/rules/pathing.md section 1.
+bool HasMoveBits(uint16_t flags, uint16_t mask);
+
+// 8-way A* from docs/rules/pathing.md. `occupied` is optional (1 = a unit).
+// The searcher's own cell must not be marked occupied.
+Route FindRoute(int width, int height, const uint16_t* flags, const uint8_t* occupied, int sx, int sy, int gx,
+                int gy);
 
 void DrawPathMarks(Framebuffer& fb, int camera_x, int camera_y, const std::vector<GridCell>& cells);
+
+// docs/rules/pathing.md section 6. Wait is max(0, pause - rand), rand in 0..32767.
+int IdleGap(int pause_ms, int rand_value);
+// VC++5 C runtime LCG. pathing.md names rand() and the 0..32767 range.
+uint32_t NextRand(uint32_t seed, int& value);
 
 class Playfield {
  public:
@@ -77,11 +93,11 @@ class Playfield {
   bool running(int slot) const;
   int step_ms(int slot) const;
   bool idle(int slot) const;
+  bool waiting(int slot) const;
   std::vector<GridCell> route(int slot) const;
   std::vector<GridCell> marks() const;
   std::vector<UnitPose> Poses() const;
   int group_index() const { return group_index_; }
-  int unspecced_cells() const { return unspecced_cells_; }
   const std::string& note() const { return note_; }
   const UnitTiming& timing() const { return timing_; }
 
@@ -92,40 +108,63 @@ class Playfield {
     int world_x = 0;
     int world_y = 0;
     int facing = 0;
+    int frame = 0;
     int state = 0;
     int type = 0;
     int hp = 0;
+    int order = 0;
     bool running = false;
     bool selected = false;
     std::vector<GridCell> path;
     bool stepping = false;
+    bool waiting = false;
     int from_x = 0;
     int from_y = 0;
     int to_x = 0;
     int to_y = 0;
+    int into_x = 0;
+    int into_y = 0;
     int64_t step_start = 0;
     int step_ms = 0;
+    int64_t wait_start = 0;
+    int64_t last_frame = 0;
+    int64_t idle_timer = 0;
   };
 
   bool Selectable(const Actor& actor) const;
   int CellZ(int world_x, int world_y) const;
   bool Inside(const Actor& actor, int x, int y) const;
   int HitSlot(int world_x, int world_y) const;
-  void BeginStep(Actor& actor);
-  void Advance(Actor& actor);
+  uint16_t FlagsAt(int x, int y) const;
+  bool Occupied(int x, int y, int self) const;
+  bool Reserved(int x, int y, int self) const;
+  bool Taken(int x, int y, int self) const;
+  void FillOccupied(std::vector<uint8_t>& occ, int self) const;
+  Route Search(int self, int sx, int sy, int gx, int gy) const;
+  bool AllowStep(int cx, int cy, int nx, int ny) const;
   int StepDuration(const Actor& actor) const;
-  bool Passable(int x, int y) const;
+  int Rand();
+  void Halt(Actor& actor);
+  void TryBegin(int slot);
+  void HandleWait(int slot);
+  void Resolve(int slot);
+  void AdvanceAnim(Actor& actor);
+  bool Issue(Actor& actor, int slot, int cell_x, int cell_y, bool queue, bool group);
 
   UnitTiming timing_{};
   int width_ = 0;
   int height_ = 0;
-  std::vector<uint8_t> blocked_;
+  std::vector<uint16_t> flags_;
   std::vector<uint8_t> z_;
   std::vector<Actor> actors_;
   std::vector<int> groups_[kControlGroups];
   int group_index_ = 0;
-  int unspecced_cells_ = 0;
   int64_t now_ = 0;
+  int64_t last_order_ms_ = 0;
+  int last_order_x_ = -1;
+  int last_order_y_ = -1;
+  bool have_order_ = false;
+  uint32_t rng_ = 1;
   std::string note_;
 };
 

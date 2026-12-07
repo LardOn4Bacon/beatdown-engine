@@ -556,6 +556,8 @@ void UnitLayer::ApplyPoses(const std::vector<UnitPose>& poses, const Tileset& ti
     view.world_x = world_x;
     view.world_y = world_y;
     view.facing = pose.facing;
+    view.frame = pose.frame;
+    view.live_frame = pose.live_frame;
     view.state = pose.state;
     view.running = pose.running;
     view.selected = pose.selected;
@@ -615,6 +617,11 @@ std::string UnitLayer::PaintCell(uint8_t* pixels, int dest_w, int dest_h, int or
       pool_frame = pose.overlay_frame;
       blood_index = pose.overlay_frame;
       molotov_index = pose.dir * kBankFrames + pose.overlay_frame;
+    } else if (view.live_frame && view.state < 0x16) {
+      frame = view.frame;
+      if (frame < 0 || frame >= kBankFrames) {
+        frame = 0;
+      }
     } else if (view.state == 0x18) {
       // Fading holds the last blood pool and the last dying frame.
       frame = kBankFrames - 1;
