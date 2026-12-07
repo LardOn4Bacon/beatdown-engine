@@ -15,6 +15,7 @@ test -f /tmp/stage/libSDL2-2.0.so.0
 test ! -L /tmp/stage/libSDL2-2.0.so.0
 test -x /tmp/stage/launch-beatdown.sh
 test -f /tmp/stage/bindings.cfg
+test -f /tmp/stage/beatdown.conf.example
 
 if strings /tmp/stage/libSDL2-2.0.so.0 | grep -q 'Failed loading SDL3'; then
   echo "staged SDL2 is sdl2-compat" >&2

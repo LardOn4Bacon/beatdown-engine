@@ -29,9 +29,11 @@ jobs:
         run: |
           set -eu
           mkdir -p dist
-          ./build/beatdown --headless --frames 2 --base 640x480 \
-            --screenshot dist/headless-screenshot.png \
-            --data tests/fixtures/sample
+          ./build/gen_fixtures build/ci-fixtures
+          ./build/beatdown --viewer --headless --base 640x480 \
+            --data build/ci-fixtures \
+            --sprite res/sample.csp --frame 0 \
+            --screenshot dist/headless-screenshot.png
           python3 - <<'PY'
           from pathlib import Path
           data = Path("dist/headless-screenshot.png").read_bytes()
@@ -47,9 +49,11 @@ jobs:
           mkdir -p dist/x86_64
           cp build/beatdown dist/x86_64/beatdown
           cp launch-beatdown.sh config/bindings.cfg packaging/beatdown.desktop dist/x86_64/
+          cp beatdown.conf.example dist/x86_64/beatdown.conf.example
           cp docs/DEVICE.md dist/x86_64/DEVICE.md
           chmod +x dist/x86_64/launch-beatdown.sh dist/x86_64/beatdown
           tar -C dist/x86_64 -czf dist/beatdown-linux-x86_64.tar.gz .
+          tar -tzf dist/beatdown-linux-x86_64.tar.gz | grep -q 'beatdown.conf.example'
 
       - name: Upload headless screenshot
         uses: actions/upload-artifact@v4

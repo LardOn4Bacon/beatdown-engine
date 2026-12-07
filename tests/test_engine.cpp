@@ -201,6 +201,8 @@ void TestDataDir() {
 
 } // namespace
 
+int TestFormats();
+
 int main() {
   TestScale();
   TestCursor();
@@ -209,6 +211,7 @@ int main() {
   TestPattern();
   TestPng();
   TestDataDir();
+  g_failed += TestFormats();
   if (g_failed != 0) {
     std::cerr << g_failed << " check(s) failed\n";
     return 1;

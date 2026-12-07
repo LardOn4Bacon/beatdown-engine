@@ -4,7 +4,7 @@ Clean-room native engine for Beatdown (1999), aimed at the Retroid Pocket 6 runn
 
 Bring your own legally owned Beatdown files. Point the engine at that folder with `--data` (or `BEATDOWN_DATA`, or `data=` in `beatdown.conf`). This repository does not contain game data.
 
-No extracted art, audio, maps, text, or decompiled code belong here. File formats are specified only in [`docs/formats/`](docs/formats/), from Beatdown Decoder. The engine does not guess a format. This milestone does not implement those specs.
+No extracted art, audio, maps, text, or decompiled code belong here. File formats are specified only in [`docs/formats/`](docs/formats/), from Beatdown Decoder. The engine does not guess a format. Palette tables, the resource container, RLE frames, and `.csp` files are read only as those documents describe.
 
 Build and device notes: [docs/README.md](docs/README.md), [docs/DEVICE.md](docs/DEVICE.md).
 
