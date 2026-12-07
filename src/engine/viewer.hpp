@@ -99,15 +99,17 @@ class Viewer {
   int FlatIndex() const;
   Raster RasterAtFlat(int flat) const;
   Raster CurrentRaster() const;
-  const Palette& DrawPalette(const Raster& raster) const;
+  const Palette* DrawPalette(const Raster& raster) const;
+  bool HasGamePalette() const;
   int FindPalette(const Palette& palette) const;
   void ConsiderPalette(const Palette& palette, int entry);
 
   std::string root_;
   std::vector<FileRef> files_;
   std::vector<NamedPalette> palettes_;
-  Palette fallback_;
   std::vector<std::string> notes_;
+  int fixed_w_ = 0;
+  int fixed_h_ = 0;
   int file_index_ = 0;
   int sprite_index_ = 0;
   int frame_index_ = 0;

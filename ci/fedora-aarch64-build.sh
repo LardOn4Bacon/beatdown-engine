@@ -91,8 +91,8 @@ cmake -S . -B build \
 cmake --build build -j"$(nproc)"
 ctest --test-dir build --output-on-failure
 ./build/gen_fixtures /tmp/ci-fixtures
-./build/beatdown --viewer --headless --base 640x480 \
-  --data /tmp/ci-fixtures --sprite res/sample.csp --frame 0 \
+./build/beatdown --headless --base 640x480 \
+  --data /tmp/ci-fixtures --map maps/sample.map --camera 0,0 \
   --screenshot /tmp/beatdown-shot.png
 file /tmp/beatdown-shot.png | grep -q 'PNG image'
 od -An -t x1 -N 8 /tmp/beatdown-shot.png | grep -q '89 50 4e 47'

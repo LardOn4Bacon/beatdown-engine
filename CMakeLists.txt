@@ -44,6 +44,9 @@ add_library(beatdown_engine STATIC
   src/engine/rle.cpp
   src/engine/sprites.cpp
   src/engine/viewer.cpp
+  src/engine/cti.cpp
+  src/engine/mapfile.cpp
+  src/engine/mapview.cpp
   src/engine/app.cpp
 )
 
@@ -94,6 +97,34 @@ add_test(NAME viewer_sheet
     --sheet ${CMAKE_CURRENT_BINARY_DIR}/viewer-sheet.png
 )
 set_tests_properties(viewer_headless viewer_sheet PROPERTIES
+  DEPENDS gen_fixtures
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+)
+add_test(NAME map_headless
+  COMMAND beatdown
+    --headless
+    --base 640x480
+    --data ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    --map maps/sample.map
+    --camera 0,0
+    --screenshot ${CMAKE_CURRENT_BINARY_DIR}/map-shot.png
+)
+add_test(NAME map_overview
+  COMMAND beatdown
+    --headless
+    --data ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    --map maps/sample.map
+    --overview ${CMAKE_CURRENT_BINARY_DIR}/map-overview.png
+    --overview-scale 1
+)
+add_test(NAME map_bench
+  COMMAND beatdown
+    --headless
+    --data ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    --map maps/sample.map
+    --bench 4
+)
+set_tests_properties(map_headless map_overview map_bench PROPERTIES
   DEPENDS gen_fixtures
   ENVIRONMENT "SDL_VIDEODRIVER=dummy"
 )

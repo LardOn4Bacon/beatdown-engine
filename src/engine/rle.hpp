@@ -30,6 +30,7 @@ Result<Frame> DecodeRleFrame(const uint8_t* body, size_t size, int height);
 Result<Frame> DecodeRleFrame(const uint8_t* body, size_t size, int height, int width);
 
 // Smallest H > 1 whose rows share one width. Heights at or above 400 are not searched.
+// Shipped sprite files do not use this: their sizes are fixed (sprites.hpp).
 Result<Frame> DecodeRleFrame(const uint8_t* body, size_t size);
 
 } // namespace bd

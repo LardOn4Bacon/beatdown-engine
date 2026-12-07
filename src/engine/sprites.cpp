@@ -4,6 +4,7 @@
 
 #include <cstring>
 #include <string>
+#include <string_view>
 
 namespace bd {
 namespace {
@@ -18,16 +19,50 @@ bool StartsWith(const uint8_t* data, size_t size, const char* text) {
 
 } // namespace
 
-Result<Frame> DecodeBankRecord(const FrameRecord& record) {
+namespace {
+
+std::string BaseName(std::string_view filename) {
+  const size_t slash = filename.find_last_of("/\\");
+  std::string base(slash == std::string_view::npos ? filename : filename.substr(slash + 1));
+  for (char& ch : base) {
+    if (ch >= 'A' && ch <= 'Z') {
+      ch = static_cast<char>(ch - 'A' + 'a');
+    }
+  }
+  return base;
+}
+
+Result<Frame> DecodeBody(const uint8_t* body, size_t size, int width, int height) {
+  if (width > 0 && height > 0) {
+    return DecodeRleFrame(body, size, height, width);
+  }
+  return DecodeRleFrame(body, size);
+}
+
+} // namespace
+
+FrameSize FixedSpriteSize(std::string_view filename) {
+  // decoder answer 2026-12-07, spec PR pending.
+  const std::string base = BaseName(filename);
+  if (base == "alforno.23" || base == "blood.csp" || base == "bloodspt.csp") {
+    return FrameSize{84, 90};
+  }
+  if (base == "molotov.csp") {
+    return FrameSize{32, 35};
+  }
+  return {};
+}
+
+Result<Frame> DecodeBankRecord(const FrameRecord& record, int width, int height) {
   if (record.empty) {
     Frame frame;
     frame.empty = true;
     return Result<Frame>::Success(std::move(frame));
   }
-  return DecodeRleFrame(record.body.data(), record.body.size());
+  return DecodeBody(record.body.data(), record.body.size(), width, height);
 }
 
-Result<CspFile> ParseCsp(const uint8_t* data, size_t size) {
+Result<CspFile> ParseCsp(const uint8_t* data, size_t size, int width, int height) {
   if (data == nullptr || size < 2) {
     return Result<CspFile>::Fail("csp is shorter than the group count");
   }
@@ -56,8 +91,10 @@ Result<CspFile> ParseCsp(const uint8_t* data, size_t size) {
       file.frames.push_back(std::move(empty));
       continue;
     }
-    Result<Frame> decoded = sized ? DecodeRleFrame(record.body.data(), record.body.size(), file_h, file_w)
-                                   : DecodeRleFrame(record.body.data(), record.body.size());
+    Result<Frame> decoded = (width > 0 && height > 0) || sized
+                                ? DecodeRleFrame(record.body.data(), record.body.size(),
+                                                 width > 0 ? height : file_h, width > 0 ? width : file_w)
+                                : DecodeRleFrame(record.body.data(), record.body.size());
     if (!decoded) {
       return Result<CspFile>::Fail("csp frame " + std::to_string(i) + ": " + decoded.error);
     }

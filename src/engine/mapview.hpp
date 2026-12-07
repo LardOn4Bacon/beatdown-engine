@@ -1,0 +1,130 @@
+#pragma once
+
+#include "engine/cti.hpp"
+#include "engine/framebuffer.hpp"
+#include "engine/mapfile.hpp"
+#include "engine/palette.hpp"
+#include "engine/result.hpp"
+#include "engine/rle.hpp"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace bd {
+
+struct MapCamera {
+  int x = 0;
+  int y = 0;
+};
+
+struct MapBounds {
+  int min_x = 0;
+  int min_y = 0;
+  int max_x = 0;
+  int max_y = 0;
+};
+
+struct HoverCell {
+  bool on = false;
+  int x = 0;
+  int y = 0;
+  int def = 0;
+  uint16_t flags = 0;
+  uint8_t z = 0;
+};
+
+struct MapImage {
+  int width = 0;
+  int height = 0;
+  std::vector<uint8_t> pixels;
+};
+
+struct BenchStats {
+  int frames = 0;
+  double avg_ms = 0;
+  double p95_ms = 0;
+};
+
+// Isometric map. Draw order and anchors follow docs/formats/map.md.
+// Unit sprites are not drawn: their screen offset is still a guess.
+class MapRenderer {
+ public:
+  std::string Load(MissionMap map, Tileset tiles, Palette palette, const LightMap* light, const GameLt* lut,
+                   const GameTr* gametr);
+
+  bool loaded() const { return loaded_; }
+  bool has_gametr() const { return has_gametr_; }
+  const MissionMap& map() const { return map_; }
+  const MapBounds& bounds() const { return bounds_; }
+
+  // docs/formats/map.md: scroll origin x = H*32, y = -(H*24), as the view's top-left.
+  MapCamera SpecCamera() const;
+  MapCamera Clamp(MapCamera camera, int view_w, int view_h) const;
+  HoverCell Hit(int world_x, int world_y, int64_t time_ms) const;
+
+  std::string Draw(Framebuffer& fb, MapCamera camera, int64_t time_ms) const;
+  Result<MapImage> Overview(int scale_down, int max_side, int64_t time_ms) const;
+  std::string Bench(int frames, int view_w, int view_h, BenchStats& stats) const;
+
+ private:
+  struct CachedImage {
+    bool ready = false;
+    bool empty = false;
+    int width = 0;
+    int height = 0;
+    Frame frame;
+  };
+
+  int ShownDef(int x, int y, int64_t time_ms, std::string& error) const;
+  bool RoofHidden(int x, int y) const;
+  const Frame* Image(int index, bool dark, int width, int height, std::string& error) const;
+  std::string Paint(uint8_t* pixels, int dest_w, int dest_h, int origin_x, int origin_y, int scale,
+                    int64_t time_ms) const;
+
+  MissionMap map_;
+  Tileset tiles_;
+  Palette palette_;
+  LightMap light_;
+  GameLt lut_;
+  bool has_light_ = false;
+  bool has_lut_ = false;
+  bool has_gametr_ = false;
+  bool loaded_ = false;
+  MapBounds bounds_{};
+  mutable std::vector<CachedImage> cache_a_;
+  mutable std::vector<CachedImage> cache_b_;
+};
+
+struct MapSession {
+  bool active = false;
+  bool listing = false;
+  bool debug = false;
+  int list_index = 0;
+  std::vector<std::string> names;
+  std::string root;
+  float cam_x = 0.f;
+  float cam_y = 0.f;
+
+  std::string SetRoot(const std::string& data_dir);
+  // camera_set uses camera as the view top-left before clamping.
+  std::string OpenPath(const std::string& map_path, int view_w, int view_h, bool camera_set, MapCamera camera);
+  std::string OpenListed(int view_w, int view_h);
+  void Close();
+  void Scroll(float dx, float dy, float cursor_x, float cursor_y, int view_w, int view_h, float dt, float speed);
+  void Draw(Framebuffer& fb, double fps, double render_ms, int cursor_x, int cursor_y, int64_t time_ms,
+            bool chrome) const;
+
+  const MapRenderer& renderer() const { return renderer_; }
+
+ private:
+  void PlaceCamera(int view_w, int view_h, bool camera_set, MapCamera camera);
+
+  MapRenderer renderer_;
+};
+
+std::string LoadMapFiles(MapRenderer& renderer, const std::string& map_path, const std::string& data_root);
+void DrawMapList(Framebuffer& fb, const std::vector<std::string>& names, int index);
+std::string BenchLine(const BenchStats& stats);
+
+} // namespace bd

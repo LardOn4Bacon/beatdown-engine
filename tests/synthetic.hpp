@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace synthetic {
@@ -49,7 +50,9 @@ inline std::vector<uint8_t> MakeContainer(const std::vector<std::vector<uint8_t>
   for (size_t i = 0; i < entries.size(); ++i) {
     PokeU32(out, 8 + i * 4, static_cast<uint32_t>(entries[i].size()));
     PokeU32(out, 0x208 + i * 4, offset);
-    std::copy(entries[i].begin(), entries[i].end(), out.begin() + offset);
+    for (size_t byte = 0; byte < entries[i].size(); ++byte) {
+      out[static_cast<size_t>(offset) + byte] = entries[i][byte];
+    }
     offset += static_cast<uint32_t>(entries[i].size());
   }
   return out;
@@ -83,9 +86,9 @@ inline std::vector<uint8_t> MakeBmp(int width, int height, const std::vector<Rgb
   }
   for (int y = 0; y < height; ++y) {
     const int src = height - 1 - y;
-    uint8_t* row = out.data() + off_bits + static_cast<size_t>(y) * stride;
+    const size_t row_at = static_cast<size_t>(off_bits) + static_cast<size_t>(y) * stride;
     for (int x = 0; x < width; ++x) {
-      row[x] = indices[static_cast<size_t>(src * width + x)];
+      out[row_at + static_cast<size_t>(x)] = indices[static_cast<size_t>(src * width + x)];
     }
   }
   return out;
@@ -134,7 +137,12 @@ inline std::vector<uint8_t> EncodeRecord(int width, int height, const std::vecto
   return record;
 }
 
-inline std::vector<uint8_t> EmptyRecord() { return {0x00, 0x00}; }
+inline std::vector<uint8_t> EmptyRecord() {
+  std::vector<uint8_t> record;
+  record.push_back(0);
+  record.push_back(0);
+  return record;
+}
 
 inline std::vector<Rgb> GamePalette() {
   std::vector<Rgb> colors(256, Rgb{0, 0, 0});
@@ -183,8 +191,9 @@ inline std::vector<uint8_t> SampleCsp() {
 inline std::vector<uint8_t> SampleBankContainer() {
   std::vector<uint8_t> bank;
   const auto painted = EncodeRecord(kSampleW, kSampleH, SampleFrame0());
+  const auto blank = EmptyRecord();
   for (int i = 0; i < 768; ++i) {
-    const auto& rec = i == 0 ? painted : EmptyRecord();
+    const std::vector<uint8_t>& rec = i == 0 ? painted : blank;
     bank.insert(bank.end(), rec.begin(), rec.end());
   }
   return MakeContainer({bank});
@@ -202,6 +211,192 @@ inline std::string WriteBytes(const std::filesystem::path& path, const std::vect
   return {};
 }
 
+inline void PokeU16(std::vector<uint8_t>& out, size_t at, uint16_t value) {
+  out[at] = static_cast<uint8_t>(value & 0xff);
+  out[at + 1] = static_cast<uint8_t>((value >> 8) & 0xff);
+}
+
+inline void PokeI32(std::vector<uint8_t>& out, size_t at, int32_t value) {
+  PokeU32(out, at, static_cast<uint32_t>(value));
+}
+
+inline std::vector<uint8_t> EncodeBody(int width, int height, const std::vector<int16_t>& pixels) {
+  const auto record = EncodeRecord(width, height, pixels);
+  return std::vector<uint8_t>(record.begin() + 2, record.end());
+}
+
+struct SynthLayer {
+  uint16_t image = 0;
+  int16_t yoff = 0;
+  int16_t xoff = 0;
+  uint8_t w = 0;
+  uint8_t h = 0;
+  uint8_t pass = 0;
+  uint8_t light = 0;
+};
+
+struct SynthDef {
+  int index = 0;
+  uint8_t z = 96;
+  uint16_t flags = 0;
+  std::vector<SynthLayer> layers;
+};
+
+struct SynthImage {
+  int w = 0;
+  int h = 0;
+  std::vector<int16_t> pixels;
+};
+
+struct SynthRoof {
+  int32_t x0 = 0;
+  int32_t y0 = 0;
+  int32_t x1 = 0;
+  int32_t y1 = 0;
+};
+
+struct SynthUnit {
+  int slot = 0;
+  uint16_t x = 0;
+  uint16_t y = 0;
+  uint8_t owner = 0;
+  uint8_t state = 0;
+  int16_t hp = 1;
+};
+
+struct SynthMap {
+  uint16_t version = 10;
+  uint16_t w = 1;
+  uint16_t h = 1;
+  std::vector<uint16_t> play;
+  std::vector<SynthRoof> roofs;
+  std::vector<SynthUnit> units;
+  std::string tileset = "day.til";
+  std::string title = "TITLE";
+  std::string briefing = "BRIEF";
+  bool night = false;
+  std::vector<uint8_t> trailing;
+};
+
+inline std::vector<uint8_t> MakeCti(const std::vector<SynthDef>& defs, const std::vector<SynthImage>& images_a,
+                                    const std::vector<SynthImage>* images_b) {
+  std::vector<uint8_t> out(1024 * 56, 0);
+  for (const SynthDef& def : defs) {
+    const size_t base = static_cast<size_t>(def.index) * 56;
+    out[base] = static_cast<uint8_t>(def.layers.size());
+    out[base + 2] = def.z;
+    PokeU16(out, base + 4, def.flags);
+    for (size_t layer = 0; layer < def.layers.size() && layer < 5; ++layer) {
+      const SynthLayer& item = def.layers[layer];
+      const size_t at = base + 6 + layer * 10;
+      PokeU16(out, at, item.image);
+      PokeU16(out, at + 2, static_cast<uint16_t>(item.yoff));
+      PokeU16(out, at + 4, static_cast<uint16_t>(item.xoff));
+      out[at + 6] = item.w;
+      out[at + 7] = item.h;
+      out[at + 8] = item.pass;
+      out[at + 9] = item.light;
+    }
+  }
+  WriteU16(out, static_cast<uint16_t>(images_a.size()));
+  auto write_set = [&](const std::vector<SynthImage>& images) {
+    for (const SynthImage& image : images) {
+      const auto body = EncodeBody(image.w, image.h, image.pixels);
+      WriteU16(out, static_cast<uint16_t>(body.size()));
+      out.insert(out.end(), body.begin(), body.end());
+    }
+  };
+  write_set(images_a);
+  if (images_b != nullptr) {
+    write_set(*images_b);
+  } else {
+    write_set(images_a);
+  }
+  return out;
+}
+
+inline std::vector<uint8_t> MakeMap(const SynthMap& map) {
+  constexpr size_t kGrid = 200 * 200;
+  constexpr size_t kBefore = 6 + kGrid * 2 + 0x400 + 0x400 + 216 * 164 + 12;
+  std::vector<uint8_t> out(kBefore, 0);
+  PokeU16(out, 0, map.version);
+  PokeU16(out, 2, map.w);
+  PokeU16(out, 4, map.h);
+  for (uint16_t y = 0; y < map.h; ++y) {
+    for (uint16_t x = 0; x < map.w; ++x) {
+      const size_t play = static_cast<size_t>(y) * map.w + x;
+      const uint16_t def = play < map.play.size() ? map.play[play] : 0;
+      PokeU16(out, 6 + (static_cast<size_t>(y) * 200 + x) * 2, def);
+    }
+  }
+  const size_t roofs = 6 + kGrid * 2;
+  for (size_t i = 0; i < map.roofs.size() && i < 64; ++i) {
+    const size_t at = roofs + i * 16;
+    PokeI32(out, at, map.roofs[i].x0);
+    PokeI32(out, at + 4, map.roofs[i].y0);
+    PokeI32(out, at + 8, map.roofs[i].x1);
+    PokeI32(out, at + 12, map.roofs[i].y1);
+  }
+  const size_t units = roofs + 0x800;
+  for (const SynthUnit& unit : map.units) {
+    if (unit.slot < 0 || unit.slot >= 216) {
+      continue;
+    }
+    const size_t at = units + static_cast<size_t>(unit.slot) * 164;
+    PokeU16(out, at, static_cast<uint16_t>(unit.slot));
+    PokeU16(out, at + 0x02, unit.x);
+    PokeU16(out, at + 0x04, unit.y);
+    out[at + 0x22] = unit.state;
+    out[at + 0x24] = unit.owner;
+    PokeU16(out, at + 0x36, static_cast<uint16_t>(unit.hp));
+  }
+  for (int slot = 0; slot < 216; ++slot) {
+    bool listed = false;
+    for (const SynthUnit& unit : map.units) {
+      if (unit.slot == slot) {
+        listed = true;
+      }
+    }
+    if (!listed) {
+      out[units + static_cast<size_t>(slot) * 164 + 0x22] = 0xFE;
+    }
+  }
+  const size_t name_at = units + 216 * 164;
+  for (size_t i = 0; i < map.tileset.size() && i < 12; ++i) {
+    out[name_at + i] = static_cast<uint8_t>(map.tileset[i]);
+  }
+  out.push_back(static_cast<uint8_t>(map.title.size()));
+  out.insert(out.end(), map.title.begin(), map.title.end());
+  WriteU16(out, static_cast<uint16_t>(map.briefing.size()));
+  out.insert(out.end(), map.briefing.begin(), map.briefing.end());
+  std::vector<uint8_t> settings(52, 0);
+  if (map.night) {
+    settings[0x20] = 1;
+  }
+  out.insert(out.end(), settings.begin(), settings.end());
+  out.insert(out.end(), map.trailing.begin(), map.trailing.end());
+  return out;
+}
+
+inline std::vector<uint8_t> MakeLmp(uint8_t fill, const std::vector<std::pair<int, uint8_t>>& cells) {
+  std::vector<uint8_t> out(200 * 200, fill);
+  for (const auto& cell : cells) {
+    out[static_cast<size_t>(cell.first)] = cell.second;
+  }
+  return out;
+}
+
+inline std::vector<uint8_t> MakeGamelt() {
+  std::vector<uint8_t> out(4096, 0);
+  for (int row = 0; row < 2; ++row) {
+    for (int i = 0; i < 256; ++i) {
+      out[static_cast<size_t>(row) * 256 + static_cast<size_t>(i)] = static_cast<uint8_t>(i);
+    }
+  }
+  out[256 + 1] = 2;
+  return out;
+}
+
 inline std::string WriteSampleTree(const std::filesystem::path& root) {
   std::error_code ec;
   std::filesystem::create_directories(root / "res", ec);
@@ -215,6 +410,27 @@ inline std::string WriteSampleTree(const std::filesystem::path& root) {
     return err;
   }
   if (const std::string err = WriteBytes(root / "res" / "Sample.23", SampleBankContainer()); !err.empty()) {
+    return err;
+  }
+  std::filesystem::create_directories(root / "maps", ec);
+  if (ec) {
+    return "cannot create " + (root / "maps").string();
+  }
+  const std::vector<int16_t> ground = {1, 1, 2, 2, 2, 0, 1, 1};
+  SynthDef tile;
+  tile.layers.push_back(SynthLayer{0, 0, 0, kSampleW, kSampleH, 0, 0});
+  const auto cti = MakeCti({tile}, {SynthImage{kSampleW, kSampleH, ground}}, nullptr);
+  SynthMap map;
+  map.w = 1;
+  map.h = 1;
+  map.play = {0};
+  map.tileset = "day.til";
+  map.title = "SAMPLE";
+  map.briefing = "LINE";
+  if (const std::string err = WriteBytes(root / "maps" / "day.cti", cti); !err.empty()) {
+    return err;
+  }
+  if (const std::string err = WriteBytes(root / "maps" / "sample.map", MakeMap(map)); !err.empty()) {
     return err;
   }
   return {};

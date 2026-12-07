@@ -3,6 +3,7 @@
 #include "engine/datadir.hpp"
 #include "engine/input.hpp"
 #include "engine/log.hpp"
+#include "engine/mapview.hpp"
 #include "engine/pattern.hpp"
 #include "engine/png.hpp"
 #include "engine/scale.hpp"
@@ -217,6 +218,24 @@ int Run(const Options& options) {
     Log("viewer: d-pad frame and sprite, shoulders file, A play, X/Y palette, B back, paddle or shift skips 10");
   }
 
+  MapSession maps;
+  if (!payload.empty()) {
+    const std::string map_root_error = maps.SetRoot(payload);
+    if (!map_root_error.empty()) {
+      Log(map_root_error);
+      return 1;
+    }
+  }
+  if (!options.map.empty()) {
+    const std::string map_error =
+        maps.OpenPath(options.map, options.base_w, options.base_h, options.camera_set,
+                      MapCamera{options.camera_x, options.camera_y});
+    if (!map_error.empty()) {
+      Log(map_error);
+      return 1;
+    }
+  }
+
   int code = 0;
   if (options.viewer && !options.sheet.empty()) {
     const Result<RgbaImage> sheet = viewer.RenderSheet(options.frames);
@@ -227,6 +246,37 @@ int Run(const Options& options) {
       Log("sheet: " + options.sheet + " " + std::to_string(sheet.value.width) + "x" +
           std::to_string(sheet.value.height));
     }
+  }
+  if (!options.overview.empty()) {
+    if (!maps.renderer().loaded()) {
+      Log("overview needs a map");
+      return 1;
+    }
+    const Result<MapImage> overview = maps.renderer().Overview(options.overview_scale, 4096, 0);
+    if (!overview || !WritePng(options.overview, overview.value.width, overview.value.height, overview.value.pixels.data())) {
+      Log("overview failed: " + (overview ? options.overview : overview.error));
+      return 1;
+    }
+    Log("overview: " + options.overview + " " + std::to_string(overview.value.width) + "x" +
+        std::to_string(overview.value.height));
+  }
+  if (options.bench_set) {
+    if (!maps.renderer().loaded()) {
+      Log("bench needs a map");
+      return 1;
+    }
+    BenchStats stats;
+    const std::string bench_error = maps.renderer().Bench(options.bench_frames, options.base_w, options.base_h, stats);
+    if (!bench_error.empty()) {
+      Log(bench_error);
+      return 1;
+    }
+    Log(BenchLine(stats));
+  }
+  const bool batch_only = (options.bench_set || !options.overview.empty()) && options.screenshot.empty() &&
+                           options.frames <= 0 && options.headless;
+  if (batch_only) {
+    return code;
   }
 
   std::string bindings_path;
@@ -330,7 +380,10 @@ int Run(const Options& options) {
   HoldAxis file_axis;
   HoldAxis sprite_axis;
   HoldAxis frame_axis;
+  HoldAxis list_axis;
   bool logged_scale = false;
+  double render_ms = 0;
+  int64_t map_time_ms = 0;
 
   int frame_limit = options.frames;
   if (options.headless && frame_limit <= 0) {
@@ -379,7 +432,7 @@ int Run(const Options& options) {
     }
     input.SetViewport(scale);
 
-    const bool ui = osk.open || menu.open || viewer.open;
+    const bool ui = osk.open || menu.open || viewer.open || maps.listing;
     input.SetCursorEnabled(!ui);
     const FrameInput frame_input = input.EndFrame(static_cast<float>(dt));
 
@@ -414,16 +467,37 @@ int Run(const Options& options) {
       }
       if (frame_input.Pressed(Action::Confirm)) {
         if (menu.index == 1) {
+          maps.listing = true;
+          maps.list_index = 0;
+        } else if (menu.index == 2) {
           if (load_viewer()) {
             viewer.open = true;
           }
-        } else if (menu.index == 2) {
+        } else if (menu.index == 3) {
           osk.open = true;
         }
         menu.open = false;
       }
       if (frame_input.Pressed(Action::Cancel) || frame_input.Pressed(Action::Menu)) {
         menu.open = false;
+      }
+    } else if (maps.listing) {
+      const int dir = list_axis.Fire(
+          AxisDir(frame_input.Down(Action::CameraUp) || frame_input.left_y < -0.5f,
+                  frame_input.Down(Action::CameraDown) || frame_input.left_y > 0.5f),
+          static_cast<float>(dt));
+      if (dir != 0 && !maps.names.empty()) {
+        const int count = static_cast<int>(maps.names.size());
+        maps.list_index = (maps.list_index + dir + count) % count;
+      }
+      if (frame_input.Pressed(Action::Confirm)) {
+        const std::string opened = maps.OpenListed(options.base_w, options.base_h);
+        if (!opened.empty()) {
+          Log(opened);
+        }
+      }
+      if (frame_input.Pressed(Action::Cancel) || frame_input.Pressed(Action::Menu)) {
+        maps.listing = false;
       }
     } else if (viewer.open) {
       ViewerInput viewer_input;
@@ -453,6 +527,19 @@ int Run(const Options& options) {
       if (frame_input.Pressed(Action::Menu)) {
         menu.open = true;
         menu.index = 0;
+      }
+    } else if (maps.active) {
+      maps.Scroll(frame_input.camera_dx, frame_input.camera_dy, frame_input.cursor_x, frame_input.cursor_y,
+                  options.base_w, options.base_h, static_cast<float>(dt), bindings.camera_speed);
+      if (frame_input.Pressed(Action::Osk)) {
+        maps.debug = !maps.debug;
+      }
+      if (frame_input.Pressed(Action::Menu)) {
+        menu.open = true;
+        menu.index = 0;
+      }
+      if (frame_input.Pressed(Action::Cancel)) {
+        maps.Close();
       }
     } else {
       nav_hold = 0.f;
@@ -525,14 +612,31 @@ int Run(const Options& options) {
     view.command2 = frame_input.Pressed(Action::Command2);
     view.menu = menu;
     view.osk = &osk;
-    if (viewer.open && !(view.osk && view.osk->open)) {
+    if (maps.active && !(view.osk && view.osk->open) && !viewer.open) {
+      const auto paint_start = clock::now();
+      maps.Draw(fb, fps, render_ms, view.cursor_x, view.cursor_y, map_time_ms, !options.headless);
+      render_ms = std::chrono::duration<double, std::milli>(clock::now() - paint_start).count();
+      if (menu.open) {
+        DrawMenu(fb, menu);
+      }
+      if (maps.listing) {
+        DrawMapList(fb, maps.names, maps.list_index);
+      }
+    } else if (viewer.open && !(view.osk && view.osk->open)) {
       viewer.Draw(fb);
       if (menu.open) {
         DrawMenu(fb, menu);
       }
+      if (maps.listing) {
+        DrawMapList(fb, maps.names, maps.list_index);
+      }
     } else {
       DrawFrame(fb, view);
+      if (maps.listing) {
+        DrawMapList(fb, maps.names, maps.list_index);
+      }
     }
+    map_time_ms += static_cast<int64_t>(dt * 1000.0);
 
     SDL_UpdateTexture(texture, nullptr, fb.pixels(), fb.pitch());
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);

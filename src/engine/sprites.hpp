@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace bd {
@@ -45,10 +46,22 @@ struct ArchiveFile {
   std::vector<ArchiveEntry> entries;
 };
 
-Result<CspFile> ParseCsp(const uint8_t* data, size_t size);
+// decoder answer 2026-12-07, spec PR pending: shipped frame sizes are fixed.
+// alforno.23, blood.csp, and bloodspt.csp are 84x90. molotov.csp is 32x35.
+// Other names are not fixed by that answer; width 0 means the caller has no fixed size.
+struct FrameSize {
+  int width = 0;
+  int height = 0;
+};
+
+FrameSize FixedSpriteSize(std::string_view filename);
+
+// width and height 0 keep the height search for files whose size is not fixed.
+// A positive size decodes every non-empty frame at that size. Records are read to EOF.
+Result<CspFile> ParseCsp(const uint8_t* data, size_t size, int width = 0, int height = 0);
 Result<std::vector<FrameRecord>> ParseBank(const uint8_t* data, size_t size);
 Result<BankContainer> ParseBankContainer(const uint8_t* data, size_t size);
 Result<ArchiveFile> ParseArchive(const uint8_t* data, size_t size);
-Result<Frame> DecodeBankRecord(const FrameRecord& record);
+Result<Frame> DecodeBankRecord(const FrameRecord& record, int width = 0, int height = 0);
 
 } // namespace bd

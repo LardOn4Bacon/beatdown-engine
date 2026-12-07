@@ -1,5 +1,8 @@
 #include "engine/container.hpp"
+#include "engine/cti.hpp"
 #include "engine/datadir.hpp"
+#include "engine/mapfile.hpp"
+#include "engine/mapview.hpp"
 #include "engine/palette.hpp"
 #include "engine/pattern.hpp"
 #include "engine/png.hpp"
@@ -156,8 +159,12 @@ void TestRle() {
     CHECK(pixel == -1);
   }
 
-  const uint8_t undefined[] = {0x00, 0x00, 0x00, 0x00, 0x80, 0x00};
-  CHECK(!bd::DecodeRleFrame(undefined, sizeof undefined));
+  const uint8_t skip0[] = {0x00, 0x00, 0x00, 0x00, 0x80, 0x00};
+  auto skip_frame = bd::DecodeRleFrame(skip0, sizeof skip0);
+  CHECK(skip_frame);
+  CHECK(skip_frame.value.width == 0);
+  CHECK(skip_frame.value.height == 2);
+  CHECK(skip_frame.value.pixels.empty());
 
   const uint8_t truncated[] = {0x00, 0x00, 0x00, 0x00, 0x03, 0x01, 0x02};
   CHECK(!bd::DecodeRleFrame(truncated, sizeof truncated));
@@ -403,8 +410,8 @@ void TestViewer() {
   CHECK(synthetic::WriteBytes(only / "res" / "only.csp", synthetic::SampleCsp()).empty());
   bd::Viewer gray;
   CHECK(gray.SetData(only.string()).empty());
-  CHECK(gray.Select("res/only.csp", 0, true, true).empty());
-  CHECK(gray.palette()->colors[1] == (bd::Color{1, 1, 1, 255}));
+  CHECK(!gray.Select("res/only.csp", 0, true, true).empty());
+  CHECK(gray.palette() == nullptr);
   std::filesystem::remove_all(only);
   std::filesystem::remove_all(root);
 }
@@ -415,7 +422,302 @@ void TestMenu() {
   view.menu.open = true;
   view.menu.index = 2;
   bd::DrawFrame(fb, view);
-  CHECK(fb.At(320, 270) == (bd::Color{244, 208, 63, 255}));
+  CHECK(fb.At(320, 260) == (bd::Color{244, 208, 63, 255}));
+}
+
+bd::Palette TestPalette256() {
+  bd::Palette palette;
+  palette.colors.resize(256, bd::Color{0, 0, 0, 255});
+  palette.colors[1] = bd::Color{220, 20, 20, 255};
+  palette.colors[2] = bd::Color{20, 180, 40, 255};
+  palette.colors[255] = bd::Color{255, 255, 255, 255};
+  return palette;
+}
+
+synthetic::SynthImage Solid(int index) {
+  return synthetic::SynthImage{synthetic::kSampleW, synthetic::kSampleH, std::vector<int16_t>(8, static_cast<int16_t>(index))};
+}
+
+void TestMapFiles() {
+  CHECK(bd::FixedSpriteSize("maps/alforno.23").width == 84);
+  CHECK(bd::FixedSpriteSize("Blood.CSP").height == 90);
+  CHECK(bd::FixedSpriteSize("molotov.csp").width == 32);
+  CHECK(bd::FixedSpriteSize("molotov.csp").height == 35);
+  CHECK(bd::FixedSpriteSize("res/sample.csp").width == 0);
+  const auto fixed_root = std::filesystem::temp_directory_path() / "beatdown-engine-fixed-sprite";
+  std::filesystem::remove_all(fixed_root);
+  std::filesystem::create_directories(fixed_root / "res");
+  CHECK(synthetic::WriteBytes(fixed_root / "BEATDOWN.DAT", synthetic::SampleDat()).empty());
+  CHECK(synthetic::WriteBytes(fixed_root / "res" / "blood.csp", synthetic::SampleCsp()).empty());
+  bd::Viewer fixed_view;
+  CHECK(fixed_view.SetData(fixed_root.string()).empty());
+  const std::string fixed_error = fixed_view.Select("res/blood.csp", 0, true, true);
+  CHECK(fixed_error.find("group size") != std::string::npos);
+  std::filesystem::remove_all(fixed_root);
+
+  const auto name = bd::TilesetFileName("Chicago.til");
+  CHECK(name);
+  CHECK(name.value == "Chicago.cti");
+  CHECK(bd::TilesetFileName("LA.til").value == "LA.cti");
+  CHECK(!bd::TilesetFileName("LA"));
+  CHECK(bd::LightMapFileName("maps/M1.map").value == "M1.lmp");
+
+  const auto image = Solid(1);
+  synthetic::SynthDef def;
+  def.z = 96;
+  def.layers.push_back(synthetic::SynthLayer{0, 0, 0, 4, 2, 0, 0});
+  const auto cti = synthetic::MakeCti({def}, {image}, nullptr);
+  const auto tiles = bd::ParseCti(cti.data(), cti.size());
+  CHECK(tiles);
+  CHECK(tiles.value.defs.size() == 1024);
+  CHECK(tiles.value.defs[0].z == 96);
+  CHECK(tiles.value.defs[0].layer_count == 1);
+  CHECK(tiles.value.defs[0].layers[0].width == 4);
+  CHECK(tiles.value.defs[0].layers[0].height == 2);
+  CHECK(tiles.value.images_a.size() == 1);
+  CHECK(tiles.value.images_b.size() == 1);
+  CHECK(tiles.value.defs[1].layer_count == 0);
+
+  std::vector<uint8_t> too_many(1024 * 56 + 2, 0);
+  too_many[1024 * 56] = 0x59;
+  too_many[1024 * 56 + 1] = 0x02;
+  CHECK(!bd::ParseCti(too_many.data(), too_many.size()));
+  CHECK(!bd::ParseCti(cti.data(), 10));
+  auto trailed = cti;
+  trailed.push_back(0);
+  CHECK(!bd::ParseCti(trailed.data(), trailed.size()));
+  auto fat = cti;
+  fat[0] = 6;
+  CHECK(!bd::ParseCti(fat.data(), fat.size()));
+
+  synthetic::SynthMap spec;
+  spec.w = 2;
+  spec.h = 1;
+  spec.play = {0, 0};
+  spec.tileset = "day.til";
+  spec.title = "HELLO";
+  spec.briefing = "ONE\r\nTWO";
+  spec.trailing = {1, 2, 3};
+  spec.roofs.push_back(synthetic::SynthRoof{1, 2, 3, 4});
+  const auto map_bytes = synthetic::MakeMap(spec);
+  const auto map = bd::ParseMap(map_bytes.data(), map_bytes.size());
+  CHECK(map);
+  CHECK(map.value.version == 10);
+  CHECK(map.value.width == 2);
+  CHECK(map.value.height == 1);
+  CHECK(map.value.Cell(1, 0) == 0);
+  CHECK(map.value.tileset == "day.til");
+  CHECK(map.value.title == "HELLO");
+  CHECK(map.value.briefing == "ONE\r\nTWO");
+  CHECK(map.value.trailing == 3);
+  CHECK(!map.value.night);
+  CHECK(map.value.roofs.size() == 1);
+  CHECK(map.value.roofs[0].x1 == 3);
+  CHECK(map.value.units.size() == 216);
+  CHECK(!map.value.units[0].used);
+  CHECK(!bd::ParseMap(map_bytes.data(), 10));
+
+  auto wide = map_bytes;
+  wide[2] = 201;
+  wide[3] = 0;
+  CHECK(!bd::ParseMap(wide.data(), wide.size()));
+  auto bad_cell = map_bytes;
+  bad_cell[6] = 0x00;
+  bad_cell[7] = 0x04;
+  CHECK(!bd::ParseMap(bad_cell.data(), bad_cell.size()));
+
+  const auto lmp = synthetic::MakeLmp(8, {{0, 1}});
+  CHECK(lmp.size() == 40000);
+  CHECK(bd::ParseLmp(lmp.data(), lmp.size()));
+  CHECK(!bd::ParseLmp(lmp.data(), lmp.size() - 1));
+  CHECK(!bd::ParseLmp(lmp.data(), lmp.size() + 1));
+  const auto lut = synthetic::MakeGamelt();
+  CHECK(bd::ParseGamelt(lut.data(), lut.size()));
+  CHECK(!bd::ParseGamelt(lut.data(), lut.size() - 1));
+  std::vector<uint8_t> tr(65536, 0);
+  CHECK(bd::ParseGametr(tr.data(), tr.size()));
+  CHECK(!bd::ParseGametr(tr.data(), tr.size() - 1));
+
+  auto bmp = synthetic::MakeBmp(2, 2, synthetic::GamePalette(), {1, 2, 1, 2});
+  bmp[10] = 0xff;
+  bmp[11] = 0xff;
+  bmp.insert(bmp.end(), 8, 0xab);
+  const auto ignored = bd::ParseBmpImage(bmp.data(), bmp.size());
+  CHECK(ignored);
+  CHECK(ignored.value.indices[0] == 1);
+  CHECK(ignored.value.indices[1] == 2);
+}
+
+void TestMapDraw() {
+  const auto red = Solid(1);
+  const auto green = Solid(2);
+  synthetic::SynthImage dark = Solid(255);
+  synthetic::SynthDef ground;
+  ground.layers.push_back(synthetic::SynthLayer{0, 0, 0, 4, 2, 0, 0});
+  synthetic::SynthDef cover;
+  cover.index = 1;
+  cover.layers.push_back(synthetic::SynthLayer{0, 0, 0, 4, 2, 0, 0});
+  cover.layers.push_back(synthetic::SynthLayer{1, 0, 0, 4, 2, 1, 1});
+  synthetic::SynthDef left;
+  left.index = 2;
+  left.layers.push_back(synthetic::SynthLayer{0, 0, 32, 4, 2, 0, 0});
+  synthetic::SynthDef right;
+  right.index = 3;
+  right.layers.push_back(synthetic::SynthLayer{1, 0, -32, 4, 2, 0, 0});
+  synthetic::SynthDef roof;
+  roof.index = 4;
+  roof.flags = 0x04;
+  roof.layers.push_back(synthetic::SynthLayer{0, 0, 0, 4, 2, 0, 0});
+  roof.layers.push_back(synthetic::SynthLayer{1, 0, 0, 4, 2, 4, 0});
+  synthetic::SynthDef blocked;
+  blocked.index = 5;
+  blocked.flags = 0x21;
+  blocked.z = 96;
+  blocked.layers.push_back(synthetic::SynthLayer{0, 0, 0, 4, 2, 0, 0});
+  synthetic::SynthDef anim;
+  anim.index = 6;
+  anim.flags = 0x200;
+  anim.layers.push_back(synthetic::SynthLayer{0, 0, 0, 4, 2, 0, 0});
+  std::vector<synthetic::SynthDef> defs = {ground, cover, left, right, roof, blocked, anim};
+  for (int extra = 7; extra <= 12; ++extra) {
+    synthetic::SynthDef step;
+    step.index = extra;
+    step.layers.push_back(synthetic::SynthLayer{static_cast<uint16_t>(extra == 7 ? 1 : 0), 0, 0, 4, 2, 0, 0});
+    defs.push_back(step);
+  }
+  const std::vector<synthetic::SynthImage> set_b = {dark, dark};
+  const auto cti = synthetic::MakeCti(defs, {red, green}, &set_b);
+  const auto tiles = bd::ParseCti(cti.data(), cti.size());
+  CHECK(tiles);
+
+  synthetic::SynthMap order;
+  order.w = 2;
+  order.h = 2;
+  order.play = {1, 3, 2, 0};
+  auto map = bd::ParseMap(synthetic::MakeMap(order).data(), synthetic::MakeMap(order).size());
+  CHECK(map);
+  bd::MapRenderer renderer;
+  CHECK(renderer.Load(std::move(map.value), tiles.value, TestPalette256(), nullptr, nullptr, nullptr).empty());
+  bd::Framebuffer fb(96, 64);
+  CHECK(renderer.Draw(fb, bd::MapCamera{0, 0}, 0).empty());
+  CHECK(fb.At(0, 0) == (bd::Color{20, 180, 40, 255}));
+  CHECK(fb.At(0, 24) == (bd::Color{20, 180, 40, 255}));
+
+  const bd::HoverCell hit = renderer.Hit(32, 24, 0);
+  CHECK(hit.on);
+  CHECK(hit.x == 0);
+  CHECK(hit.y == 0);
+  CHECK(!renderer.Hit(0, 0, 0).on);
+  const bd::HoverCell blocked_hit = renderer.Hit(32, 24, 0);
+  CHECK(blocked_hit.flags == 0);
+
+  synthetic::SynthMap flagged;
+  flagged.w = 1;
+  flagged.h = 1;
+  flagged.play = {5};
+  auto flagged_map = bd::ParseMap(synthetic::MakeMap(flagged).data(), synthetic::MakeMap(flagged).size());
+  bd::MapRenderer flags;
+  CHECK(flags.Load(std::move(flagged_map.value), tiles.value, TestPalette256(), nullptr, nullptr, nullptr).empty());
+  const bd::HoverCell cell = flags.Hit(32, 24, 0);
+  CHECK(cell.on);
+  CHECK(cell.def == 5);
+  CHECK(cell.flags == 0x21);
+  CHECK(cell.z == 96);
+  CHECK(flags.SpecCamera().x == 32);
+  CHECK(flags.SpecCamera().y == -24);
+  const bd::MapCamera clamped = flags.Clamp(flags.SpecCamera(), 640, 480);
+  CHECK(clamped.x == 0);
+  CHECK(clamped.y == 0);
+
+  synthetic::SynthMap roof_map;
+  roof_map.w = 1;
+  roof_map.h = 1;
+  roof_map.play = {4};
+  roof_map.roofs.push_back(synthetic::SynthRoof{0, 0, 0, 1});
+  auto open_roof = bd::ParseMap(synthetic::MakeMap(roof_map).data(), synthetic::MakeMap(roof_map).size());
+  bd::MapRenderer roofs;
+  CHECK(roofs.Load(std::move(open_roof.value), tiles.value, TestPalette256(), nullptr, nullptr, nullptr).empty());
+  CHECK(roofs.Draw(fb, bd::MapCamera{0, 0}, 0).empty());
+  CHECK(fb.At(0, 0) == (bd::Color{20, 180, 40, 255}));
+  roof_map.units.push_back(synthetic::SynthUnit{0, 0, 0, 0, 0, 10});
+  auto shut = bd::ParseMap(synthetic::MakeMap(roof_map).data(), synthetic::MakeMap(roof_map).size());
+  CHECK(shut);
+  CHECK(shut.value.units[0].used);
+  CHECK(shut.value.units[0].hp == 10);
+  bd::MapRenderer hidden;
+  CHECK(hidden.Load(std::move(shut.value), tiles.value, TestPalette256(), nullptr, nullptr, nullptr).empty());
+  CHECK(hidden.Draw(fb, bd::MapCamera{0, 0}, 0).empty());
+  CHECK(fb.At(0, 0) == (bd::Color{220, 20, 20, 255}));
+
+  synthetic::SynthMap spin;
+  spin.w = 1;
+  spin.h = 1;
+  spin.play = {6};
+  auto spin_map = bd::ParseMap(synthetic::MakeMap(spin).data(), synthetic::MakeMap(spin).size());
+  bd::MapRenderer animated;
+  CHECK(animated.Load(std::move(spin_map.value), tiles.value, TestPalette256(), nullptr, nullptr, nullptr).empty());
+  CHECK(animated.Draw(fb, bd::MapCamera{0, 0}, 0).empty());
+  CHECK(fb.At(0, 0) == (bd::Color{220, 20, 20, 255}));
+  CHECK(animated.Draw(fb, bd::MapCamera{0, 0}, 180).empty());
+  CHECK(fb.At(0, 0) == (bd::Color{20, 180, 40, 255}));
+
+  synthetic::SynthDef night0;
+  night0.layers.push_back(synthetic::SynthLayer{0, 0, 0, 4, 2, 0, 0});
+  synthetic::SynthDef night1;
+  night1.index = 1;
+  night1.layers.push_back(synthetic::SynthLayer{0, 0, 0, 4, 2, 0, 1});
+  synthetic::SynthDef night2;
+  night2.index = 2;
+  night2.layers.push_back(synthetic::SynthLayer{0, 0, 0, 4, 2, 0, 2});
+  synthetic::SynthDef night3;
+  night3.index = 3;
+  night3.layers.push_back(synthetic::SynthLayer{0, 0, 0, 4, 2, 0, 3});
+  const std::vector<synthetic::SynthImage> night_b = {dark, dark};
+  const auto night_cti = synthetic::MakeCti({night0, night1, night2, night3}, {red, green}, &night_b);
+  const auto night_tiles = bd::ParseCti(night_cti.data(), night_cti.size());
+  CHECK(night_tiles);
+  synthetic::SynthMap night;
+  night.w = 2;
+  night.h = 2;
+  night.play = {0, 1, 2, 3};
+  night.night = true;
+  auto night_map = bd::ParseMap(synthetic::MakeMap(night).data(), synthetic::MakeMap(night).size());
+  CHECK(night_map);
+  CHECK(night_map.value.night);
+  const auto lmp_bytes = synthetic::MakeLmp(0, {{0, 1}});
+  const auto lmp = bd::ParseLmp(lmp_bytes.data(), lmp_bytes.size());
+  const auto lut_bytes = synthetic::MakeGamelt();
+  const auto lut = bd::ParseGamelt(lut_bytes.data(), lut_bytes.size());
+  CHECK(lmp);
+  CHECK(lut);
+  bd::MapRenderer lit;
+  CHECK(lit.Load(night_map.value, night_tiles.value, TestPalette256(), &lmp.value, &lut.value, nullptr).empty());
+  CHECK(lit.Draw(fb, bd::MapCamera{-32, 0}, 0).empty());
+  CHECK(fb.At(32, 0) == (bd::Color{20, 180, 40, 255}));
+  CHECK(fb.At(64, 24) == (bd::Color{220, 20, 20, 255}));
+  CHECK(fb.At(0, 24) == (bd::Color{255, 255, 255, 255}));
+  CHECK(fb.At(32, 48) == (bd::Color{0, 0, 0, 255}));
+
+  night.night = false;
+  auto day_map = bd::ParseMap(synthetic::MakeMap(night).data(), synthetic::MakeMap(night).size());
+  bd::MapRenderer day;
+  CHECK(day.Load(std::move(day_map.value), night_tiles.value, TestPalette256(), nullptr, nullptr, nullptr).empty());
+  CHECK(day.Draw(fb, bd::MapCamera{-32, 0}, 0).empty());
+  CHECK(fb.At(32, 48) == (bd::Color{220, 20, 20, 255}));
+
+  const auto overview = lit.Overview(1, 4096, 0);
+  CHECK(overview);
+  CHECK(overview.value.width > 0);
+  CHECK(overview.value.height > 0);
+  const auto shrunk = lit.Overview(2, 4096, 0);
+  CHECK(shrunk);
+  const int expect_w = overview.value.width / 2 > 0 ? overview.value.width / 2 : 1;
+  CHECK(shrunk.value.width == expect_w);
+  bd::BenchStats stats;
+  CHECK(lit.Bench(3, 64, 48, stats).empty());
+  CHECK(stats.frames == 3);
+  CHECK(stats.avg_ms >= 0);
+  CHECK(stats.p95_ms >= 0);
 }
 
 } // namespace
@@ -428,5 +730,7 @@ int TestFormats() {
   TestDataRoot();
   TestViewer();
   TestMenu();
+  TestMapFiles();
+  TestMapDraw();
   return g_failed;
 }

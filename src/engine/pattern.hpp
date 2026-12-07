@@ -46,7 +46,7 @@ struct FrameView {
   const Osk* osk = nullptr;
 };
 
-inline constexpr int kMenuCount = 3;
+inline constexpr int kMenuCount = 4;
 
 PatternLayout LayoutFor(int width, int height);
 void DrawFrame(Framebuffer& fb, const FrameView& view);

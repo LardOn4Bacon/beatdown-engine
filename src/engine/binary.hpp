@@ -23,6 +23,15 @@ inline bool ReadU16(const uint8_t* data, size_t size, size_t offset, uint16_t& o
   return true;
 }
 
+inline bool ReadI16(const uint8_t* data, size_t size, size_t offset, int16_t& out) {
+  uint16_t raw = 0;
+  if (!ReadU16(data, size, offset, raw)) {
+    return false;
+  }
+  out = static_cast<int16_t>(raw);
+  return true;
+}
+
 inline bool ReadU32(const uint8_t* data, size_t size, size_t offset, uint32_t& out) {
   if (data == nullptr || offset > size || size - offset < 4) {
     return false;
