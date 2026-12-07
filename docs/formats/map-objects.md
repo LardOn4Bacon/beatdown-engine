@@ -191,6 +191,9 @@ check runs every frame.
 
 Other bytes are 0 in all shipped maps and nothing reads them.
 
+A flagged gang with no units on the map counts as already wiped out. m7 flags
+all three rivals, but only blue has units, and its briefing asks only for blue.
+
 The mission always ends as lost if the player's gang has no members left. A
 mission ends as won when the player's gang status (`0x448d68 + gang*0x34`) is 1
 at the end. "Reach" sets the status of the reach gang, so a reach gang other
