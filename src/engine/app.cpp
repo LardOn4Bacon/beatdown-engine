@@ -1,0 +1,435 @@
+#include "engine/app.hpp"
+
+#include "engine/datadir.hpp"
+#include "engine/input.hpp"
+#include "engine/log.hpp"
+#include "engine/pattern.hpp"
+#include "engine/png.hpp"
+#include "engine/scale.hpp"
+
+#include <SDL.h>
+
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <sstream>
+#include <unistd.h>
+#include <vector>
+
+namespace bd {
+namespace {
+
+std::optional<std::string> ExeDir() {
+  char buf[4096];
+  const ssize_t n = ::readlink("/proc/self/exe", buf, sizeof buf - 1);
+  if (n <= 0) {
+    return std::nullopt;
+  }
+  buf[n] = '\0';
+  return std::filesystem::path(buf).parent_path().string();
+}
+
+std::string LoadBindingsText(const Options& options, std::string* used_path) {
+  if (!options.bindings_path.empty()) {
+    std::ifstream in(options.bindings_path);
+    if (!in) {
+      Log("bindings file not found: " + options.bindings_path);
+      return {};
+    }
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    if (used_path) {
+      *used_path = options.bindings_path;
+    }
+    return ss.str();
+  }
+  std::vector<std::string> candidates;
+  if (const auto dir = ExeDir()) {
+    candidates.push_back(*dir + "/config/bindings.cfg");
+    candidates.push_back(*dir + "/bindings.cfg");
+  }
+  candidates.push_back("config/bindings.cfg");
+  candidates.push_back("bindings.cfg");
+  for (const std::string& path : candidates) {
+    std::ifstream in(path);
+    if (!in) {
+      continue;
+    }
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    if (used_path) {
+      *used_path = path;
+    }
+    return ss.str();
+  }
+  if (used_path) {
+    used_path->clear();
+  }
+  return std::string(DefaultBindingsText());
+}
+
+void Navigate(Osk& osk, float axis_x, float axis_y, const FrameInput& input, float dt, float& hold, int& last_dx,
+              int& last_dy) {
+  int dx = 0;
+  int dy = 0;
+  if (input.Down(Action::CameraRight) || axis_x > 0.5f) {
+    dx = 1;
+  } else if (input.Down(Action::CameraLeft) || axis_x < -0.5f) {
+    dx = -1;
+  }
+  if (input.Down(Action::CameraDown) || axis_y > 0.5f) {
+    dy = 1;
+  } else if (input.Down(Action::CameraUp) || axis_y < -0.5f) {
+    dy = -1;
+  }
+  if (dx == 0 && dy == 0) {
+    hold = 0.f;
+    last_dx = 0;
+    last_dy = 0;
+    return;
+  }
+  if (dx != last_dx || dy != last_dy) {
+    if (dx != 0) {
+      osk.Move(dx, 0);
+    }
+    if (dy != 0) {
+      osk.Move(0, dy);
+    }
+    last_dx = dx;
+    last_dy = dy;
+    hold = 0.f;
+    return;
+  }
+  hold += dt;
+  if (hold >= 0.18f) {
+    if (dx != 0) {
+      osk.Move(dx, 0);
+    }
+    if (dy != 0) {
+      osk.Move(0, dy);
+    }
+    hold = 0.f;
+  }
+}
+
+struct SdlSession {
+  bool ok = false;
+  ~SdlSession() {
+    if (ok) {
+      SDL_Quit();
+    }
+  }
+};
+
+} // namespace
+
+int Run(const Options& options) {
+  if (!options.data_dir.empty()) {
+    const DataDirList listing = ListDataDir(options.data_dir);
+    if (!listing.error.empty()) {
+      Log(listing.error);
+      return 1;
+    }
+    Log("data: " + options.data_dir + " (" + std::to_string(listing.files.size()) +
+        " files, names only, not parsed)");
+    for (const std::string& file : listing.files) {
+      Log("  " + file);
+    }
+  }
+
+  std::string bindings_path;
+  const std::string bindings_text = LoadBindingsText(options, &bindings_path);
+  if (!options.bindings_path.empty() && bindings_text.empty()) {
+    return 1;
+  }
+  std::vector<std::string> warnings;
+  const Bindings bindings = ParseBindings(bindings_text, &warnings);
+  for (const std::string& warning : warnings) {
+    Log("bindings: " + warning);
+  }
+  if (bindings_path.empty()) {
+    Log("bindings: built-in defaults");
+  } else {
+    Log("bindings: " + bindings_path);
+  }
+
+  if (options.headless && std::getenv("SDL_VIDEODRIVER") == nullptr) {
+    SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
+  }
+
+  SdlSession session;
+  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
+    Log(std::string("SDL_Init failed: ") + SDL_GetError());
+    return 1;
+  }
+  session.ok = true;
+  Log(std::string("video driver: ") + SDL_GetCurrentVideoDriver());
+
+  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
+
+  int window_w = options.base_w;
+  int window_h = options.base_h;
+  Uint32 window_flags = SDL_WINDOW_SHOWN;
+  if (options.headless) {
+    window_w = options.base_w;
+    window_h = options.base_h;
+  } else if (options.windowed) {
+    window_w = options.base_w * 2;
+    window_h = options.base_h * 2;
+  } else {
+    window_flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+    window_w = 1920;
+    window_h = 1080;
+  }
+
+  SDL_Window* window = SDL_CreateWindow("Beatdown", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, window_w,
+                                        window_h, window_flags);
+  if (!window) {
+    Log(std::string("SDL_CreateWindow failed: ") + SDL_GetError());
+    return 1;
+  }
+
+  Uint32 renderer_flags = options.headless ? SDL_RENDERER_SOFTWARE : SDL_RENDERER_ACCELERATED;
+  if (!options.headless && options.frames == 0) {
+    renderer_flags |= SDL_RENDERER_PRESENTVSYNC;
+  }
+  SDL_Renderer* renderer = SDL_CreateRenderer(window, -1, renderer_flags);
+  if (!renderer && !options.headless) {
+    renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
+  }
+  if (!renderer) {
+    Log(std::string("SDL_CreateRenderer failed: ") + SDL_GetError());
+    SDL_DestroyWindow(window);
+    return 1;
+  }
+
+  SDL_Texture* texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING,
+                                           options.base_w, options.base_h);
+  if (!texture) {
+    Log(std::string("SDL_CreateTexture failed: ") + SDL_GetError());
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+    return 1;
+  }
+  if (SDL_SetTextureScaleMode(texture, SDL_ScaleModeNearest) != 0) {
+    Log(std::string("nearest scale mode not set: ") + SDL_GetError());
+  }
+  SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE);
+
+  SDL_DisplayMode desktop{};
+  if (SDL_GetDesktopDisplayMode(0, &desktop) == 0) {
+    Log("desktop mode: " + std::to_string(desktop.w) + "x" + std::to_string(desktop.h) + " " +
+        std::to_string(desktop.refresh_rate) + "Hz");
+  }
+
+  Framebuffer fb(options.base_w, options.base_h);
+  Input input(bindings, options.base_w, options.base_h);
+  Osk osk;
+  MenuView menu;
+  int cycle = 0;
+  int group = 0;
+  bool dragging = false;
+  bool boxing = false;
+  int anchor_x = 0;
+  int anchor_y = 0;
+  float nav_hold = 0.f;
+  int nav_dx = 0;
+  int nav_dy = 0;
+  bool logged_scale = false;
+
+  int frame_limit = options.frames;
+  if (options.headless && frame_limit <= 0) {
+    frame_limit = 1;
+  }
+
+  using clock = std::chrono::steady_clock;
+  auto previous = clock::now();
+  double fps = 0;
+  double frame_ms = 0;
+  int frame = 0;
+  bool quit = false;
+
+  while (!quit) {
+    const auto now = clock::now();
+    double dt = std::chrono::duration<double>(now - previous).count();
+    previous = now;
+    if (dt > 0.25) {
+      dt = 0.25;
+    }
+    if (frame > 0 && dt > 0) {
+      frame_ms = dt * 1000.0;
+      fps = 1.0 / dt;
+    }
+
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+      if (event.type == SDL_QUIT) {
+        quit = true;
+      }
+      input.HandleEvent(event);
+    }
+
+    int output_w = 0;
+    int output_h = 0;
+    if (SDL_GetRendererOutputSize(renderer, &output_w, &output_h) != 0 || output_w <= 0 || output_h <= 0) {
+      SDL_GetWindowSize(window, &output_w, &output_h);
+    }
+    const ScaleResult scale = IntegerScale(output_w, output_h, options.base_w, options.base_h);
+    if (!logged_scale) {
+      Log("logical " + std::to_string(options.base_w) + "x" + std::to_string(options.base_h) + " window " +
+          std::to_string(output_w) + "x" + std::to_string(output_h) + " scale " + std::to_string(scale.scale) +
+          " dest " + std::to_string(scale.w) + "x" + std::to_string(scale.h) + " at " + std::to_string(scale.x) +
+          "," + std::to_string(scale.y) + " nearest");
+      logged_scale = true;
+    }
+    input.SetViewport(scale);
+
+    const bool ui = osk.open || menu.open;
+    input.SetCursorEnabled(!ui);
+    const FrameInput frame_input = input.EndFrame(static_cast<float>(dt));
+
+    if (osk.open) {
+      Navigate(osk, frame_input.left_x, frame_input.left_y, frame_input, static_cast<float>(dt), nav_hold, nav_dx,
+               nav_dy);
+      if (frame_input.Pressed(Action::Confirm)) {
+        osk.Activate();
+      }
+      if (frame_input.Pressed(Action::Cancel)) {
+        osk.Backspace();
+      }
+      if (frame_input.Pressed(Action::Menu) || frame_input.Pressed(Action::Osk)) {
+        osk.Close();
+      }
+    } else if (menu.open) {
+      int dir = 0;
+      if (frame_input.Pressed(Action::CameraUp) || frame_input.left_y < -0.5f) {
+        dir = -1;
+      } else if (frame_input.Pressed(Action::CameraDown) || frame_input.left_y > 0.5f) {
+        dir = 1;
+      }
+      if (dir == 0) {
+        nav_hold = 0.f;
+        nav_dy = 0;
+      } else if (dir != nav_dy || nav_hold >= 0.18f) {
+        menu.index = (menu.index + dir + 2) % 2;
+        nav_dy = dir;
+        nav_hold = 0.f;
+      } else {
+        nav_hold += static_cast<float>(dt);
+      }
+      if (frame_input.Pressed(Action::Confirm)) {
+        if (menu.index == 1) {
+          osk.open = true;
+        }
+        menu.open = false;
+      }
+      if (frame_input.Pressed(Action::Cancel) || frame_input.Pressed(Action::Menu)) {
+        menu.open = false;
+      }
+    } else {
+      nav_hold = 0.f;
+      if (frame_input.Pressed(Action::Confirm)) {
+        dragging = true;
+        boxing = false;
+        anchor_x = static_cast<int>(std::lround(frame_input.cursor_x));
+        anchor_y = static_cast<int>(std::lround(frame_input.cursor_y));
+      }
+      if (dragging && frame_input.Down(Action::Confirm)) {
+        const int cx = static_cast<int>(std::lround(frame_input.cursor_x));
+        const int cy = static_cast<int>(std::lround(frame_input.cursor_y));
+        if (std::abs(cx - anchor_x) + std::abs(cy - anchor_y) > 4) {
+          boxing = true;
+        }
+      }
+      if (frame_input.Released(Action::Confirm)) {
+        if (boxing) {
+          const int x1 = static_cast<int>(std::lround(frame_input.cursor_x));
+          const int y1 = static_cast<int>(std::lround(frame_input.cursor_y));
+          Log("box-select " + std::to_string(anchor_x) + " " + std::to_string(anchor_y) + " " + std::to_string(x1) +
+              " " + std::to_string(y1) + " add=" + (frame_input.Down(Action::AddSelect) ? "1" : "0") +
+              " queue=" + (frame_input.Down(Action::Queue) ? "1" : "0"));
+        }
+        dragging = false;
+        boxing = false;
+      }
+      if (frame_input.Pressed(Action::Command1)) {
+        Log(std::string("command 1 queue=") + (frame_input.Down(Action::Queue) ? "1" : "0"));
+      }
+      if (frame_input.Pressed(Action::Command2)) {
+        Log(std::string("command 2 queue=") + (frame_input.Down(Action::Queue) ? "1" : "0"));
+      }
+      if (frame_input.Pressed(Action::CyclePrev)) {
+        --cycle;
+      }
+      if (frame_input.Pressed(Action::CycleNext)) {
+        ++cycle;
+      }
+      if (frame_input.Pressed(Action::GroupPrev)) {
+        --group;
+      }
+      if (frame_input.Pressed(Action::GroupNext)) {
+        ++group;
+      }
+      if (frame_input.Pressed(Action::Menu)) {
+        menu.open = true;
+        menu.index = 0;
+      }
+      if (frame_input.Pressed(Action::Osk)) {
+        osk.open = true;
+      }
+    }
+
+    FrameView view;
+    view.fps = fps;
+    view.frame_ms = frame_ms;
+    view.cursor_x = static_cast<int>(std::lround(frame_input.cursor_x));
+    view.cursor_y = static_cast<int>(std::lround(frame_input.cursor_y));
+    view.box = boxing;
+    view.box_x0 = anchor_x;
+    view.box_y0 = anchor_y;
+    view.box_x1 = view.cursor_x;
+    view.box_y1 = view.cursor_y;
+    view.add_select = frame_input.Down(Action::AddSelect);
+    view.queue = frame_input.Down(Action::Queue);
+    view.cycle = cycle;
+    view.group = group;
+    view.command1 = frame_input.Pressed(Action::Command1);
+    view.command2 = frame_input.Pressed(Action::Command2);
+    view.menu = menu;
+    view.osk = &osk;
+    DrawFrame(fb, view);
+
+    SDL_UpdateTexture(texture, nullptr, fb.pixels(), fb.pitch());
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderClear(renderer);
+    SDL_Rect dest{scale.x, scale.y, scale.w, scale.h};
+    SDL_RenderCopy(renderer, texture, nullptr, &dest);
+    SDL_RenderPresent(renderer);
+
+    ++frame;
+    if (frame_limit > 0 && frame >= frame_limit) {
+      quit = true;
+    }
+  }
+
+  int code = 0;
+  if (!options.screenshot.empty()) {
+    if (!WritePng(options.screenshot, fb.width(), fb.height(), fb.pixels())) {
+      Log("screenshot failed: " + options.screenshot);
+      code = 1;
+    } else {
+      Log("screenshot: " + options.screenshot + " " + std::to_string(fb.width()) + "x" +
+          std::to_string(fb.height()));
+    }
+  }
+
+  SDL_DestroyTexture(texture);
+  SDL_DestroyRenderer(renderer);
+  SDL_DestroyWindow(window);
+  return code;
+}
+
+} // namespace bd

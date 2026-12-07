@@ -1,0 +1,3 @@
+# Copy to beatdown.conf next to launch-beatdown.sh, or set BEATDOWN_DATA.
+# Point this at a folder of Beatdown files you legally own.
+# data=/path/to/your/Beatdown

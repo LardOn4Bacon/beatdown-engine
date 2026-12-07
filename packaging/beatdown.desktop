@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Beatdown
+GenericName=Beatdown engine
+Comment=Clean-room Beatdown engine. Bring your own legally owned game files.
+Exec=sh -c 'cd "$(dirname "%k")" && exec ./launch-beatdown.sh'
+Terminal=false
+Categories=Game;
+StartupNotify=false
+Icon=applications-games

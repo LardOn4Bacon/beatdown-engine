@@ -1,0 +1,75 @@
+cmake_minimum_required(VERSION 3.16)
+
+project(beatdown VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+
+if(MSVC)
+  add_compile_options(/W4)
+else()
+  add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+find_package(SDL2 QUIET)
+set(BD_SDL2_TARGET "")
+if(TARGET SDL2::SDL2)
+  set(BD_SDL2_TARGET SDL2::SDL2)
+elseif(TARGET SDL2::SDL2-static)
+  set(BD_SDL2_TARGET SDL2::SDL2-static)
+elseif(SDL2_FOUND AND SDL2_LIBRARIES)
+  set(BD_SDL2_TARGET "")
+else()
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(PC_SDL2 REQUIRED IMPORTED_TARGET sdl2)
+  set(BD_SDL2_TARGET PkgConfig::PC_SDL2)
+endif()
+
+add_library(beatdown_engine STATIC
+  src/engine/scale.cpp
+  src/engine/framebuffer.cpp
+  src/engine/font.cpp
+  src/engine/pattern.cpp
+  src/engine/bindings.cpp
+  src/engine/osk.cpp
+  src/engine/datadir.cpp
+  src/engine/png.cpp
+  src/engine/input.cpp
+  src/engine/app.cpp
+)
+
+target_include_directories(beatdown_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+if(BD_SDL2_TARGET)
+  target_link_libraries(beatdown_engine PUBLIC ${BD_SDL2_TARGET})
+else()
+  target_include_directories(beatdown_engine PUBLIC ${SDL2_INCLUDE_DIRS})
+  target_link_libraries(beatdown_engine PUBLIC ${SDL2_LIBRARIES})
+endif()
+
+add_executable(beatdown src/app/main.cpp)
+target_link_libraries(beatdown PRIVATE beatdown_engine)
+
+enable_testing()
+
+add_executable(beatdown_tests tests/test_engine.cpp)
+target_link_libraries(beatdown_tests PRIVATE beatdown_engine)
+target_compile_definitions(beatdown_tests PRIVATE
+  BD_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/sample"
+  BD_BINDINGS_PATH="${CMAKE_SOURCE_DIR}/config/bindings.cfg"
+)
+
+add_test(NAME engine COMMAND beatdown_tests)
+add_test(NAME cli_headless
+  COMMAND beatdown
+    --headless
+    --frames 1
+    --base 640x480
+    --screenshot ${CMAKE_CURRENT_BINARY_DIR}/cli-shot.png
+    --data ${CMAKE_SOURCE_DIR}/tests/fixtures/sample
+)
+set_tests_properties(cli_headless PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
