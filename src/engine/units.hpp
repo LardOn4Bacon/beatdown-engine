@@ -20,17 +20,18 @@ namespace bd {
 
 inline constexpr int kUnitSubcell = 33;
 
-// Screen placement. qx is the left edge of the cell's 64x48 ground diamond.
+// Sprite top-left. Confirmed by the exe draw at 0x41f640.
+// decoder answer 2026-12-07.
+// qx is the left edge of the cell's 64x48 ground diamond.
 // qy is the diamond's top minus the tile z (byte +2; 96 on flat ground).
 //   left = qx + (fx - fy) * 32 / 33 - kUnitPlaceDx
 //   top  = qy + (fx + fy) * 24 / 33 + kUnitPlaceDy
 // fx = x % 33, fy = y % 33.
-// On flat ground these leave the foot about 13 px below the sub-cell point.
-// provisional, decoder guess.
 inline constexpr int kUnitPlaceDx = 9;
 inline constexpr int kUnitPlaceDy = 39;
 
-// Foot inside the 84x90 frame. provisional, decoder guess (about).
+// Sprite-local foot. It places the selection box and the health bar only.
+// It is not the map anchor. decoder answer 2026-12-07.
 inline constexpr int kUnitFootX = 42;
 inline constexpr int kUnitFootY = 70;
 
@@ -68,13 +69,33 @@ inline bool AttackMuzzle(int frame) {
   return false;
 }
 
-// Unit-type table. docs/formats/map-objects.md rules data.
-// decoder answer 2026-12-07, spec PR pending: exe 0x433d50, 18 rows of 13 u16.
-// The numbers are not in the spec, so they are read from beatdown.exe as data.
-// This constant is a file offset. It is not executed.
-inline constexpr uint32_t kUnitTimingOffset = 0x433d50;
+// Unit-type table. docs/formats/map-objects.md rules data, plus
+// decoder answer 2026-12-07. 18 rows of 13 u16. The bytes are data, not code.
+//
+// VA 0x433d50. Image base 0x400000.
+// file offset = VA - image base - section RVA + raw pointer.
+// .data has RVA 0x32000 and raw 0x30800, so a .data VA maps by subtracting 0x401800.
+// .text maps by subtracting 0x400C00. .rdata maps by subtracting 0x400E00.
+inline constexpr uint32_t kExeImageBase = 0x400000;
+inline constexpr uint32_t kUnitTimingVa = 0x433d50;
+inline constexpr uint32_t kExeDataRva = 0x32000;
+inline constexpr uint32_t kExeDataRaw = 0x30800;
+inline constexpr uint32_t kExeDataVaToFile = kExeImageBase + (kExeDataRva - kExeDataRaw);
+inline constexpr uint32_t kExeTextVaToFile = 0x400C00;
+inline constexpr uint32_t kExeRdataVaToFile = 0x400E00;
+inline constexpr uint32_t kUnitTimingFileOffset = kUnitTimingVa - kExeDataVaToFile;
 inline constexpr int kUnitTimingRows = 18;
 inline constexpr int kUnitTimingWords = 13;
+inline constexpr int kUnitTimingBytes = kUnitTimingRows * kUnitTimingWords * 2;
+
+static_assert(kExeDataVaToFile == 0x401800);
+static_assert(kUnitTimingFileOffset == 0x32550);
+static_assert(kUnitTimingBytes == 468);
+
+// Row 0 must start with these words. Anything else is the wrong exe or version.
+// decoder answer 2026-12-07.
+inline constexpr uint16_t kUnitTimingSignature[] = {60, 63, 62, 80, 290, 220, 20000};
+inline constexpr int kUnitTimingSignatureWords = 7;
 
 // Word 1 walk ms/frame, word 2 run ms/frame, word 3 idle ms/frame,
 // word 4 walk ms/cell, word 5 run ms/cell. Word 0 is not named.
@@ -84,16 +105,16 @@ inline constexpr int kTimingWordIdleFrame = 3;
 inline constexpr int kTimingWordWalkStep = 4;
 inline constexpr int kTimingWordRunStep = 5;
 
-// Attack and death frame periods are not in the known words.
-// provisional, not decoded yet.
-inline constexpr int kAttackFrameMs = 120;
-inline constexpr int kDeathFrameMs = 120;
+// Attack has no period in this table; combat code sets that frame later.
+// Death advance is not decoded yet. Both use the walk/idle frame rule as a
+// guess: attack takes the walk period, death takes the idle period.
+// decoder answer 2026-12-07. provisional, decoder guess.
 
 // The loader writes 220 into +0xa1. Used here as the effect frame period.
 // provisional, decoder guess.
 inline constexpr int kEffectFrameMs = 220;
 
-// Used only when beatdown.exe is not in the data folder.
+// Used when beatdown.exe is missing, short, unreadable, or row 0 does not match.
 // provisional, not decoded yet. These are not the game's numbers.
 inline constexpr uint16_t kPlaceholderWalkFrameMs = 100;
 inline constexpr uint16_t kPlaceholderRunFrameMs = 40;
@@ -264,7 +285,9 @@ class UnitLayer {
   int grid_h_ = 0;
 };
 
-UnitLoad LoadUnitLayer(UnitLayer& layer, const std::string& beside, const std::string& root, bool require_timing);
+// A missing, short, unreadable, or unmatched timing table logs one warning and
+// leaves the layer on the placeholder periods. It does not fail the load.
+UnitLoad LoadUnitLayer(UnitLayer& layer, const std::string& beside, const std::string& root);
 
 Result<AnimSheet> RenderAnimSheet(const UnitLayer& layer, int bank, int64_t time_ms);
 

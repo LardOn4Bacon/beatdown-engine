@@ -2,6 +2,7 @@
 
 #include "engine/binary.hpp"
 #include "engine/datadir.hpp"
+#include "engine/log.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -225,19 +226,21 @@ int AnimFrame(int start, int64_t now, int period) {
 }
 
 int PeriodForSlot(const UnitTimingRow& row, int slot) {
-  int period = kAttackFrameMs;
+  int period = row.walk_frame_ms;
   if (slot == 0) {
     period = row.idle_frame_ms;
   } else if (slot == 1) {
     period = row.walk_frame_ms;
   } else if (slot == 2) {
-    // provisional, not decoded yet.
-    period = kAttackFrameMs;
+    // Attack has no period in the table. provisional, decoder guess: walk period.
+    // decoder answer 2026-12-07.
+    period = row.walk_frame_ms;
   } else if (slot == 3) {
     period = row.run_frame_ms;
   } else if (slot == 4) {
-    // provisional, not decoded yet.
-    period = kDeathFrameMs;
+    // Death advance is not decoded yet. provisional, decoder guess: idle period.
+    // decoder answer 2026-12-07.
+    period = row.idle_frame_ms;
   }
   if (period < kMinFramePeriodMs) {
     period = kMinFramePeriodMs;
@@ -288,9 +291,12 @@ DemoPose DemoPoseAt(const UnitTimingRow& row, int64_t now, int base_dir) {
     bool molotov;
   };
   const Seg segs[] = {
-      {0, row.idle_frame_ms, false, false, false}, {1, row.walk_frame_ms, false, false, false},
-      {2, kAttackFrameMs, false, false, true},     {3, row.run_frame_ms, false, false, false},
-      {4, kDeathFrameMs, false, false, false},     {4, kDeathFrameMs, true, true, false},
+      {0, row.idle_frame_ms, false, false, false},
+      {1, row.walk_frame_ms, false, false, false},
+      {2, PeriodForSlot(row, 2), false, false, true},
+      {3, row.run_frame_ms, false, false, false},
+      {4, PeriodForSlot(row, 4), false, false, false},
+      {4, PeriodForSlot(row, 4), true, true, false},
   };
   int64_t cycle = 0;
   int periods[6];
@@ -339,23 +345,29 @@ UnitTiming PlaceholderTiming() {
 }
 
 Result<UnitTiming> ParseUnitTiming(const uint8_t* exe, size_t size) {
-  const size_t bytes = static_cast<size_t>(kUnitTimingRows) * static_cast<size_t>(kUnitTimingWords) * 2;
-  const size_t need = static_cast<size_t>(kUnitTimingOffset) + bytes;
-  if (exe == nullptr || size < need) {
-    return Result<UnitTiming>::Fail(
-        "beatdown.exe is " + std::to_string(exe == nullptr ? 0 : size) +
-        " bytes; the unit timing table is at file offset 0x433d50 (468 bytes). If that address is a virtual "
-        "address, the file translation is not decoded yet");
+  const size_t bytes = static_cast<size_t>(kUnitTimingBytes);
+  const size_t offset = static_cast<size_t>(kUnitTimingFileOffset);
+  if (exe == nullptr || offset > size || bytes > size - offset) {
+    return Result<UnitTiming>::Fail("beatdown.exe is " + std::to_string(exe == nullptr ? 0 : size) +
+                                   " bytes; the unit timing table needs " + std::to_string(offset + bytes) +
+                                   " bytes");
   }
   UnitTiming timing;
   timing.from_exe = true;
   for (int row = 0; row < kUnitTimingRows; ++row) {
     uint16_t words[kUnitTimingWords] = {};
-    const size_t base = static_cast<size_t>(kUnitTimingOffset) +
-                        static_cast<size_t>(row) * static_cast<size_t>(kUnitTimingWords) * 2;
+    const size_t base = offset + static_cast<size_t>(row) * static_cast<size_t>(kUnitTimingWords) * 2;
     for (int word = 0; word < kUnitTimingWords; ++word) {
       if (!ReadU16(exe, size, base + static_cast<size_t>(word) * 2, words[word])) {
         return Result<UnitTiming>::Fail("unit timing word could not be read");
+      }
+    }
+    if (row == 0) {
+      for (int word = 0; word < kUnitTimingSignatureWords; ++word) {
+        if (words[word] != kUnitTimingSignature[word]) {
+          return Result<UnitTiming>::Fail(
+              "unit timing row 0 does not start with 60,63,62,80,290,220,20000");
+        }
       }
     }
     UnitTimingRow& out = timing.rows[static_cast<size_t>(row)];
@@ -644,7 +656,7 @@ std::string UnitLayer::PaintCell(uint8_t* pixels, int dest_w, int dest_h, int or
   return {};
 }
 
-UnitLoad LoadUnitLayer(UnitLayer& layer, const std::string& beside, const std::string& root, bool require_timing) {
+UnitLoad LoadUnitLayer(UnitLayer& layer, const std::string& beside, const std::string& root) {
   UnitLoad load;
   std::string find_error;
   const std::string alforno = FindAsset(beside, root, "alforno.23", find_error);
@@ -699,31 +711,30 @@ UnitLoad LoadUnitLayer(UnitLayer& layer, const std::string& beside, const std::s
     return load;
   }
   UnitTiming timing = PlaceholderTiming();
-  const std::string exe = FindAsset(beside, root, "beatdown.exe", find_error);
-  if (!find_error.empty()) {
-    load.error = find_error;
-    return load;
-  }
-  if (exe.empty()) {
-    if (require_timing) {
-      load.error =
-          "beatdown.exe not found; the unit timing table is at file offset 0x433d50 and is not in the spec";
-      return load;
-    }
-    layer.timing_note = "placeholder periods (beatdown.exe not found)";
+  std::string exe_find_error;
+  const std::string exe = FindAsset(beside, root, "beatdown.exe", exe_find_error);
+  std::string timing_why;
+  if (!exe_find_error.empty()) {
+    timing_why = exe_find_error;
+  } else if (exe.empty()) {
+    timing_why = "beatdown.exe not found";
   } else {
     auto exe_bytes = ReadAll(exe);
     if (!exe_bytes) {
-      load.error = exe_bytes.error;
-      return load;
+      timing_why = exe_bytes.error;
+    } else {
+      auto parsed = ParseUnitTiming(exe_bytes.value.data(), exe_bytes.value.size());
+      if (!parsed) {
+        timing_why = parsed.error;
+      } else {
+        timing = std::move(parsed.value);
+        layer.timing_note = "beatdown.exe";
+      }
     }
-    auto parsed = ParseUnitTiming(exe_bytes.value.data(), exe_bytes.value.size());
-    if (!parsed) {
-      load.error = parsed.error;
-      return load;
-    }
-    timing = std::move(parsed.value);
-    layer.timing_note = "beatdown.exe";
+  }
+  if (!timing_why.empty()) {
+    Log("unit timing: " + timing_why + "; using placeholder periods");
+    layer.timing_note = "placeholder periods";
   }
   const std::string took = layer.TakeBanks(std::move(banks.value.banks), std::move(blood_frames.value),
                                            std::move(bloodspt_frames.value), std::move(molotov_frames.value),

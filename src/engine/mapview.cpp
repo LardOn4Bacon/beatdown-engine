@@ -728,7 +728,7 @@ std::string LoadMapFiles(MapRenderer& renderer, const std::string& map_path, con
   }
   UnitLayer layer;
   layer.demo = units.demo;
-  const UnitLoad sprites = LoadUnitLayer(layer, map_dir, data_root, units.required);
+  const UnitLoad sprites = LoadUnitLayer(layer, map_dir, data_root);
   if (!sprites.error.empty()) {
     return sprites.error;
   }

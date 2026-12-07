@@ -1,4 +1,6 @@
+#include "engine/datadir.hpp"
 #include "engine/mapview.hpp"
+#include "engine/png.hpp"
 #include "engine/units.hpp"
 
 #include "synthetic.hpp"
@@ -96,59 +98,72 @@ void TestPlacementAndTiming() {
   CHECK(bd::ChooseAction(0x18, false, false).bloodspt);
   CHECK(!bd::ChooseAction(9, false, false).known);
 
-  std::array<uint16_t, 13> row{};
-  row[1] = 100;
-  row[2] = 40;
-  row[3] = 80;
-  row[4] = 200;
-  row[5] = 90;
-  const auto exe = synthetic::MakeTimingExe(row);
+  CHECK(bd::kUnitTimingFileOffset == 0x32550);
+  std::array<uint16_t, 13> signed_row{};
+  for (int word = 0; word < bd::kUnitTimingSignatureWords; ++word) {
+    signed_row[static_cast<size_t>(word)] = bd::kUnitTimingSignature[word];
+  }
+  const auto exe = synthetic::MakeTimingExe(signed_row, bd::kUnitTimingFileOffset);
   const auto timing = bd::ParseUnitTiming(exe.data(), exe.size());
   CHECK(timing);
   CHECK(timing.value.from_exe);
-  CHECK(timing.value.rows[0].walk_frame_ms == 100);
-  CHECK(timing.value.rows[0].run_frame_ms == 40);
+  CHECK(timing.value.rows[0].walk_frame_ms == 63);
+  CHECK(timing.value.rows[0].run_frame_ms == 62);
   CHECK(timing.value.rows[0].idle_frame_ms == 80);
-  CHECK(timing.value.rows[0].walk_step_ms == 200);
-  CHECK(timing.value.rows[0].run_step_ms == 90);
+  CHECK(timing.value.rows[0].walk_step_ms == 290);
+  CHECK(timing.value.rows[0].run_step_ms == 220);
   CHECK(!bd::ParseUnitTiming(exe.data(), 32));
+  CHECK(!bd::ParseUnitTiming(exe.data(), static_cast<size_t>(bd::kUnitTimingFileOffset) + 10));
+  auto mismatched = signed_row;
+  mismatched[0] = 1;
+  const auto wrong = synthetic::MakeTimingExe(mismatched, bd::kUnitTimingFileOffset);
+  CHECK(!bd::ParseUnitTiming(wrong.data(), wrong.size()));
+  const std::vector<uint8_t> garbage(static_cast<size_t>(bd::kUnitTimingFileOffset) + bd::kUnitTimingBytes, 0xab);
+  CHECK(!bd::ParseUnitTiming(garbage.data(), garbage.size()));
+
+  bd::UnitTimingRow paced;
+  paced.walk_frame_ms = 100;
+  paced.run_frame_ms = 40;
+  paced.idle_frame_ms = 80;
+  paced.walk_step_ms = 200;
+  paced.run_step_ms = 90;
   CHECK(bd::FramesAdvanced(0, 100) == 0);
   CHECK(bd::FramesAdvanced(100, 100) == 0);
   CHECK(bd::FramesAdvanced(101, 100) == 1);
   CHECK(bd::FramesAdvanced(200, 100) == 1);
   CHECK(bd::FramesAdvanced(201, 100) == 2);
   CHECK(bd::AnimFrame(0, 101, 100) == 1);
-  CHECK(bd::PeriodForSlot(timing.value.rows[0], 0) == 80);
-  CHECK(bd::PeriodForSlot(timing.value.rows[0], 1) == 100);
-  CHECK(bd::PeriodForSlot(timing.value.rows[0], 2) == bd::kAttackFrameMs);
-  CHECK(bd::PeriodForSlot(timing.value.rows[0], 4) == bd::kDeathFrameMs);
-  CHECK(bd::AnimFrame(0, 101, bd::kAttackFrameMs) == 0);
+  CHECK(bd::PeriodForSlot(paced, 0) == 80);
+  CHECK(bd::PeriodForSlot(paced, 1) == 100);
+  CHECK(bd::PeriodForSlot(paced, 2) == 100);
+  CHECK(bd::PeriodForSlot(paced, 4) == 80);
+  CHECK(bd::AnimFrame(0, 101, bd::PeriodForSlot(paced, 2)) == 1);
   CHECK(bd::AttackMuzzle(1));
   CHECK(bd::AttackMuzzle(3));
   CHECK(bd::AttackMuzzle(5));
   CHECK(!bd::AttackMuzzle(2));
   CHECK(!bd::AttackMuzzle(4));
 
-  const bd::DemoPose start = bd::DemoPoseAt(timing.value.rows[0], 0, 2);
+  const bd::DemoPose start = bd::DemoPoseAt(paced, 0, 2);
   CHECK(start.slot == 0);
   CHECK(start.frame == 0);
   CHECK(start.dir == 2);
-  const bd::DemoPose idle_end = bd::DemoPoseAt(timing.value.rows[0], 639, 2);
+  const bd::DemoPose idle_end = bd::DemoPoseAt(paced, 639, 2);
   CHECK(idle_end.slot == 0);
   CHECK(idle_end.frame == 7);
-  const bd::DemoPose walk = bd::DemoPoseAt(timing.value.rows[0], 640, 2);
+  const bd::DemoPose walk = bd::DemoPoseAt(paced, 640, 2);
   CHECK(walk.slot == 1);
   CHECK(walk.frame == 0);
   CHECK(walk.dir == 2);
-  const bd::DemoPose corpse = bd::DemoPoseAt(timing.value.rows[0], 3680, 0);
+  const bd::DemoPose corpse = bd::DemoPoseAt(paced, 3200, 0);
   CHECK(corpse.corpse);
   CHECK(corpse.blood);
   CHECK(corpse.frame == 7);
   CHECK(corpse.overlay_frame == 0);
-  const bd::DemoPose pool = bd::DemoPoseAt(timing.value.rows[0], 3680 + 121, 0);
+  const bd::DemoPose pool = bd::DemoPoseAt(paced, 3200 + 81, 0);
   CHECK(pool.corpse);
   CHECK(pool.overlay_frame == 1);
-  const bd::DemoPose turned = bd::DemoPoseAt(timing.value.rows[0], 4640, 2);
+  const bd::DemoPose turned = bd::DemoPoseAt(paced, 3840, 2);
   CHECK(turned.slot == 0);
   CHECK(turned.frame == 0);
   CHECK(turned.dir == 3);
@@ -213,9 +228,7 @@ bd::MissionMap OneMap(int w, int h, const std::vector<synthetic::SynthUnit>& uni
 }
 
 void TestDraw() {
-  const auto timing = bd::ParseUnitTiming(synthetic::MakeTimingExe({0, 100, 40, 80, 200, 90, 0, 0, 0, 0, 0, 0, 0}).data(),
-                                          synthetic::MakeTimingExe({0, 100, 40, 80, 200, 90, 0, 0, 0, 0, 0, 0, 0}).size());
-  CHECK(timing);
+  const bd::UnitTiming timing = bd::PlaceholderTiming();
   const auto marker = synthetic::MarkerFrame(84, 90, {synthetic::Mark{42, 70, 2}, synthetic::Mark{42, 72, 1}});
   const auto walk = synthetic::MarkerFrame(84, 90, {synthetic::Mark{42, 72, 1}});
   const auto corpse = synthetic::MarkerFrame(84, 90, {synthetic::Mark{10, 10, 1}});
@@ -233,7 +246,7 @@ void TestDraw() {
   const auto blood = EffectFile(84, 90, 8, {{0, synthetic::Mark{0, 0, 2}}});
   const auto pools = EffectFile(84, 90, 64, {{11, synthetic::Mark{11, 10, 2}}});
   const auto bottles = EffectFile(32, 35, 64, {{0, synthetic::Mark{0, 0, 2}}});
-  bd::UnitLayer layer = LayerFrom(banks, blood, pools, bottles, timing.value);
+  bd::UnitLayer layer = LayerFrom(banks, blood, pools, bottles, timing);
   CHECK(layer.bank_count() == 11);
 
   synthetic::SynthImage ground{4, 2, std::vector<int16_t>(8, 1)};
@@ -251,7 +264,7 @@ void TestDraw() {
   standing.max_hp = 10;
   bd::MapRenderer covered;
   CHECK(covered.Load(OneMap(1, 1, {standing}), tiles.value, TestPalette(), nullptr, nullptr, nullptr).empty());
-  CHECK(covered.SetUnitLayer(LayerFrom(banks, blood, pools, bottles, timing.value)).empty());
+  CHECK(covered.SetUnitLayer(LayerFrom(banks, blood, pools, bottles, timing)).empty());
   bd::Framebuffer fb(80, 40);
   CHECK(covered.Draw(fb, bd::MapCamera{0, 0}, 0).empty());
   CHECK(fb.At(33, 13) == (bd::Color{255, 255, 255, 255}));
@@ -261,7 +274,7 @@ void TestDraw() {
   outlined.selected = 1;
   bd::MapRenderer outlines;
   CHECK(outlines.Load(OneMap(1, 1, {outlined}), tiles.value, TestPalette(), nullptr, nullptr, nullptr).empty());
-  CHECK(outlines.SetUnitLayer(LayerFrom(banks, blood, pools, bottles, timing.value)).empty());
+  CHECK(outlines.SetUnitLayer(LayerFrom(banks, blood, pools, bottles, timing)).empty());
   CHECK(outlines.Draw(fb, bd::MapCamera{0, 0}, 0).empty());
   CHECK(fb.At(33, 15) == (bd::Color{20, 180, 40, 255}));
 
@@ -279,7 +292,7 @@ void TestDraw() {
   front.x = 33;
   bd::MapRenderer order;
   CHECK(order.Load(OneMap(2, 1, {rear, front}), flat_tiles.value, TestPalette(), nullptr, nullptr, nullptr).empty());
-  CHECK(order.SetUnitLayer(LayerFrom(order_banks, blood, pools, bottles, timing.value)).empty());
+  CHECK(order.SetUnitLayer(LayerFrom(order_banks, blood, pools, bottles, timing)).empty());
   CHECK(order.Draw(fb, bd::MapCamera{0, 0}, 0).empty());
   CHECK(fb.At(41, 23) == (bd::Color{20, 180, 40, 255}));
 
@@ -290,7 +303,7 @@ void TestDraw() {
   green.x = static_cast<uint16_t>(3 * 33);
   bd::MapRenderer owners;
   CHECK(owners.Load(OneMap(4, 1, {red, green}), flat_tiles.value, TestPalette(), nullptr, nullptr, nullptr).empty());
-  CHECK(owners.SetUnitLayer(LayerFrom(banks, blood, pools, bottles, timing.value)).empty());
+  CHECK(owners.SetUnitLayer(LayerFrom(banks, blood, pools, bottles, timing)).empty());
   bd::Framebuffer wide(160, 100);
   CHECK(owners.Draw(wide, bd::MapCamera{0, 0}, 0).empty());
   CHECK(wide.At(33, 15) == (bd::Color{220, 20, 20, 255}));
@@ -303,7 +316,7 @@ void TestDraw() {
   body.x = static_cast<uint16_t>(4 * 33);
   bd::MapRenderer dead;
   CHECK(dead.Load(OneMap(5, 1, {body}), flat_tiles.value, TestPalette(), nullptr, nullptr, nullptr).empty());
-  CHECK(dead.SetUnitLayer(LayerFrom(banks, blood, pools, bottles, timing.value)).empty());
+  CHECK(dead.SetUnitLayer(LayerFrom(banks, blood, pools, bottles, timing)).empty());
   bd::Framebuffer tall(180, 80);
   CHECK(dead.Draw(tall, bd::MapCamera{0, 0}, 0).empty());
   CHECK(tall.At(129, 49) == (bd::Color{220, 20, 20, 255}));
@@ -315,7 +328,7 @@ void TestDraw() {
   std::vector<std::vector<uint8_t>> empty_idle{synthetic::MakeBank({})};
   bd::MapRenderer molotov;
   CHECK(molotov.Load(OneMap(5, 1, {bottle}), flat_tiles.value, TestPalette(), nullptr, nullptr, nullptr).empty());
-  CHECK(molotov.SetUnitLayer(LayerFrom(empty_idle, blood, pools, bottles, timing.value)).empty());
+  CHECK(molotov.SetUnitLayer(LayerFrom(empty_idle, blood, pools, bottles, timing)).empty());
   CHECK(molotov.Draw(tall, bd::MapCamera{0, 0}, 0).empty());
   CHECK(tall.At(103, 22) == (bd::Color{20, 180, 40, 255}));
 
@@ -324,7 +337,7 @@ void TestDraw() {
   spray.x = static_cast<uint16_t>(4 * 33);
   bd::MapRenderer bled;
   CHECK(bled.Load(OneMap(5, 1, {spray}), flat_tiles.value, TestPalette(), nullptr, nullptr, nullptr).empty());
-  CHECK(bled.SetUnitLayer(LayerFrom(empty_idle, blood, pools, bottles, timing.value)).empty());
+  CHECK(bled.SetUnitLayer(LayerFrom(empty_idle, blood, pools, bottles, timing)).empty());
   CHECK(bled.Draw(tall, bd::MapCamera{0, 0}, 0).empty());
   CHECK(tall.At(119, 39) == (bd::Color{20, 180, 40, 255}));
 
@@ -335,7 +348,7 @@ void TestDraw() {
   picked.x = static_cast<uint16_t>(4 * 33);
   bd::MapRenderer chrome;
   CHECK(chrome.Load(OneMap(5, 1, {picked}), flat_tiles.value, TestPalette(), nullptr, nullptr, nullptr).empty());
-  CHECK(chrome.SetUnitLayer(LayerFrom(empty_idle, blood, pools, bottles, timing.value)).empty());
+  CHECK(chrome.SetUnitLayer(LayerFrom(empty_idle, blood, pools, bottles, timing)).empty());
   bd::Framebuffer bars(180, 130);
   CHECK(chrome.Draw(bars, bd::MapCamera{0, 0}, 0).empty());
   CHECK(bars.At(143, 49) == (bd::Color{244, 208, 63, 255}));
@@ -347,7 +360,7 @@ void TestDraw() {
   runner.running = 1;
   bd::MapRenderer gang_run;
   CHECK(gang_run.Load(OneMap(1, 1, {runner}), flat_tiles.value, TestPalette(), nullptr, nullptr, nullptr).empty());
-  CHECK(gang_run.SetUnitLayer(LayerFrom(banks, blood, pools, bottles, timing.value)).empty());
+  CHECK(gang_run.SetUnitLayer(LayerFrom(banks, blood, pools, bottles, timing)).empty());
   CHECK(gang_run.Draw(fb, bd::MapCamera{0, 0}, 0).empty());
   CHECK(fb.At(33, 15) == (bd::Color{220, 20, 20, 255}));
 
@@ -355,12 +368,14 @@ void TestDraw() {
   CHECK(sheet);
   CHECK(sheet.value.frame[0][0] == 2);
   CHECK(sheet.value.frame[1][0] == 2);
-  CHECK(sheet.value.frame[2][0] == 1);
-  CHECK(sheet.value.attack_muzzle);
+  CHECK(sheet.value.frame[2][0] == 2);
+  CHECK(!sheet.value.attack_muzzle);
+  CHECK(sheet.value.frame[4][0] == 2);
   CHECK(sheet.value.frame[5][0] == -1);
   CHECK(sheet.value.period_ms[0] == 80);
   CHECK(sheet.value.period_ms[1] == 100);
-  CHECK(sheet.value.period_ms[2] == bd::kAttackFrameMs);
+  CHECK(sheet.value.period_ms[2] == 100);
+  CHECK(sheet.value.period_ms[4] == 80);
   CHECK(sheet.value.period_ms[5] == 0);
   CHECK(sheet.value.pixels[0] == 40);
 }
@@ -375,32 +390,67 @@ void TestFixtureLoad() {
   CHECK(bd::LoadMapFiles(renderer, (root / "maps" / "sample.map").string(), root.string(), request).empty());
   CHECK(renderer.units_on());
   CHECK(renderer.unit_count() == 1);
-  CHECK(renderer.unit_timing() == "beatdown.exe");
+  CHECK(renderer.unit_timing().find("placeholder") != std::string::npos);
   bd::Framebuffer fb(80, 40);
   CHECK(renderer.Draw(fb, bd::MapCamera{0, 0}, 0).empty());
   CHECK(fb.At(33, 13) == (bd::Color{220, 20, 20, 255}));
 
   bd::UnitLayer anim;
-  const bd::UnitLoad loaded = bd::LoadUnitLayer(anim, "", root.string(), true);
+  const bd::UnitLoad loaded = bd::LoadUnitLayer(anim, "", root.string());
   CHECK(loaded.error.empty());
   CHECK(!loaded.missing);
+  CHECK(!anim.timing_from_exe);
   const auto sheet = bd::RenderAnimSheet(anim, 0, 0);
   CHECK(sheet);
   CHECK(sheet.value.frame[0][0] == 0);
+  CHECK(sheet.value.period_ms[1] == bd::kPlaceholderWalkFrameMs);
   const size_t at = static_cast<size_t>(70 * sheet.value.width + 42) * 4;
   CHECK(sheet.value.pixels[at] == 220);
   CHECK(sheet.value.pixels[at + 1] == 20);
   CHECK(sheet.value.pixels[at + 2] == 20);
+  const auto png_path = root / "anim.png";
+  CHECK(bd::WritePng(png_path.string(), sheet.value.width, sheet.value.height, sheet.value.pixels.data()));
+  const bd::FileBytes png = bd::ReadFileBytes(png_path.string());
+  CHECK(png.error.empty());
+  CHECK(png.bytes.size() >= 8);
+  CHECK(png.bytes[0] == 0x89);
+  CHECK(png.bytes[1] == 'P');
+  CHECK(png.bytes[2] == 'N');
+  CHECK(png.bytes[3] == 'G');
+
+  const std::vector<uint8_t> junk(static_cast<size_t>(bd::kUnitTimingFileOffset) + bd::kUnitTimingBytes, 0xab);
+  CHECK(synthetic::WriteBytes(root / "beatdown.exe", junk).empty());
+  bd::MapRenderer junk_map;
+  CHECK(bd::LoadMapFiles(junk_map, (root / "maps" / "sample.map").string(), root.string(), request).empty());
+  CHECK(junk_map.units_on());
+  CHECK(junk_map.unit_timing().find("placeholder") != std::string::npos);
+
+  std::array<uint16_t, 13> signed_row{};
+  for (int word = 0; word < bd::kUnitTimingSignatureWords; ++word) {
+    signed_row[static_cast<size_t>(word)] = bd::kUnitTimingSignature[word];
+  }
+  CHECK(synthetic::WriteBytes(root / "beatdown.exe", synthetic::MakeTimingExe(signed_row, bd::kUnitTimingFileOffset))
+            .empty());
+  bd::UnitLayer matched;
+  const bd::UnitLoad good = bd::LoadUnitLayer(matched, "", root.string());
+  CHECK(good.error.empty());
+  CHECK(matched.timing_from_exe);
+  CHECK(matched.timing().rows[0].walk_frame_ms == 63);
+  CHECK(matched.timing().rows[0].run_frame_ms == 62);
+  CHECK(matched.timing().rows[0].idle_frame_ms == 80);
+  CHECK(matched.timing().rows[0].walk_step_ms == 290);
+  CHECK(matched.timing().rows[0].run_step_ms == 220);
+  const auto matched_sheet = bd::RenderAnimSheet(matched, 0, 0);
+  CHECK(matched_sheet);
+  CHECK(matched_sheet.value.period_ms[1] == 63);
+  CHECK(matched_sheet.value.period_ms[2] == 63);
+  CHECK(matched_sheet.value.period_ms[4] == 80);
 
   std::filesystem::remove(root / "beatdown.exe");
   bd::MapRenderer plain;
-  const bd::UnitRequest optional{true, false, false};
-  CHECK(bd::LoadMapFiles(plain, (root / "maps" / "sample.map").string(), root.string(), optional).empty());
+  CHECK(bd::LoadMapFiles(plain, (root / "maps" / "sample.map").string(), root.string(), request).empty());
   CHECK(plain.units_on());
   CHECK(plain.unit_timing().find("placeholder") != std::string::npos);
-  bd::UnitLayer required;
-  const bd::UnitLoad missing_exe = bd::LoadUnitLayer(required, "", root.string(), true);
-  CHECK(!missing_exe.error.empty());
   std::filesystem::remove_all(root);
 }
 

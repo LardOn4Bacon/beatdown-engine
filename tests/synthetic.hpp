@@ -443,14 +443,16 @@ inline std::vector<uint8_t> MakeCsp(uint16_t group, const std::vector<std::vecto
   return out;
 }
 
-inline std::vector<uint8_t> MakeTimingExe(const std::array<uint16_t, 13>& row0) {
-  constexpr size_t kOffset = 0x433d50;
-  std::vector<uint8_t> exe(kOffset + 18 * 26, 0);
+inline std::vector<uint8_t> MakeTimingExe(const std::array<uint16_t, 13>& row0, size_t offset) {
+  constexpr size_t kBytes = 18 * 13 * 2;
+  std::vector<uint8_t> exe(offset + kBytes, 0);
   for (int word = 0; word < 13; ++word) {
-    PokeU16(exe, kOffset + static_cast<size_t>(word) * 2, row0[static_cast<size_t>(word)]);
+    PokeU16(exe, offset + static_cast<size_t>(word) * 2, row0[static_cast<size_t>(word)]);
   }
   return exe;
 }
+
+inline std::vector<uint8_t> ShortGarbageExe() { return {'g', 'a', 'r', 'b', 'a', 'g', 'e'}; }
 
 inline std::vector<uint8_t> MakeGamelt() {
   std::vector<uint8_t> out(4096, 0);
@@ -533,13 +535,7 @@ inline std::string WriteUnitDemo(const std::filesystem::path& root) {
   if (const std::string err = WriteBytes(root / "res" / "molotov.csp", MakeCsp(8, bottles)); !err.empty()) {
     return err;
   }
-  std::array<uint16_t, 13> row{};
-  row[1] = 100;
-  row[2] = 40;
-  row[3] = 80;
-  row[4] = 200;
-  row[5] = 90;
-  if (const std::string err = WriteBytes(root / "beatdown.exe", MakeTimingExe(row)); !err.empty()) {
+  if (const std::string err = WriteBytes(root / "beatdown.exe", ShortGarbageExe()); !err.empty()) {
     return err;
   }
   SynthMap map;

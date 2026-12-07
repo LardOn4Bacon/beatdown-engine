@@ -243,7 +243,7 @@ int Run(const Options& options) {
       return 1;
     }
     UnitLayer anim_layer;
-    const UnitLoad anim_load = LoadUnitLayer(anim_layer, "", payload, true);
+    const UnitLoad anim_load = LoadUnitLayer(anim_layer, "", payload);
     if (anim_load.missing) {
       Log("unit sprites not found: alforno.23, blood.csp, bloodspt.csp, molotov.csp");
       return 1;
