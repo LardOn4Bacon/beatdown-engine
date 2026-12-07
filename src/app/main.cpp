@@ -12,11 +12,37 @@ void PrintUsage() {
       << "Usage: beatdown [--data DIR] [--windowed] [--headless] [--frames N]\n"
       << "                [--screenshot FILE] [--base 640x480|800x600] [--bindings FILE]\n"
       << "                [--viewer] [--sprite PATH] [--frame N] [--sheet FILE]\n"
+      << "                [--map PATH] [--camera X,Y] [--overview FILE] [--overview-scale N]\n"
+      << "                [--bench N]\n"
       << "\n"
       << "Point --data at a folder of Beatdown files you legally own. The folder may be\n"
       << "the game root or Program_Executable_Files. --viewer browses palettes and sprites.\n"
+      << "--map draws a mission map. --overview writes the whole play area.\n"
       << "Headless: --viewer --headless --data DIR --sprite PATH --frame N --screenshot OUT\n"
-      << "          --viewer --headless --data DIR --sprite PATH --frames N --sheet OUT\n";
+      << "          --viewer --headless --data DIR --sprite PATH --frames N --sheet OUT\n"
+      << "          --map PATH --headless --camera X,Y --screenshot OUT\n"
+      << "          --map PATH --headless --overview OUT --overview-scale N\n"
+      << "          --map PATH --headless --bench N\n";
+}
+
+bool ParseCamera(const std::string& text, int& x, int& y) {
+  const size_t comma = text.find(',');
+  if (comma == std::string::npos) {
+    return false;
+  }
+  auto one = [](const std::string& part, int& out) {
+    if (part.empty()) {
+      return false;
+    }
+    char* end = nullptr;
+    const long parsed = std::strtol(part.c_str(), &end, 10);
+    if (end == part.c_str() || *end != '\0' || parsed > 2147483647L || parsed < -2147483647L - 1) {
+      return false;
+    }
+    out = static_cast<int>(parsed);
+    return true;
+  };
+  return one(text.substr(0, comma), x) && one(text.substr(comma + 1), y);
 }
 
 bool ParseBase(const std::string& text, int& width, int& height) {
@@ -84,6 +110,35 @@ int main(int argc, char** argv) {
       options.frame_set = true;
     } else if (arg == "--viewer") {
       options.viewer = true;
+    } else if (arg == "--map") {
+      options.map = need("--map");
+    } else if (arg == "--camera") {
+      if (!ParseCamera(need("--camera"), options.camera_x, options.camera_y)) {
+        bd::Log("--camera must be X,Y");
+        return 2;
+      }
+      options.camera_set = true;
+    } else if (arg == "--overview") {
+      options.overview = need("--overview");
+    } else if (arg == "--overview-scale") {
+      const std::string value = need("--overview-scale");
+      char* end = nullptr;
+      const long parsed = std::strtol(value.c_str(), &end, 10);
+      if (end == value.c_str() || *end != '\0' || parsed < 1) {
+        bd::Log("--overview-scale needs an integer of 1 or more");
+        return 2;
+      }
+      options.overview_scale = static_cast<int>(parsed);
+    } else if (arg == "--bench") {
+      const std::string value = need("--bench");
+      char* end = nullptr;
+      const long parsed = std::strtol(value.c_str(), &end, 10);
+      if (end == value.c_str() || *end != '\0' || parsed < 1) {
+        bd::Log("--bench needs a positive integer");
+        return 2;
+      }
+      options.bench_frames = static_cast<int>(parsed);
+      options.bench_set = true;
     } else if (arg == "--base") {
       if (!ParseBase(need("--base"), options.base_w, options.base_h)) {
         bd::Log("--base must be 640x480 or 800x600");
@@ -102,6 +157,17 @@ int main(int argc, char** argv) {
   }
   if ((!options.sprite.empty() || !options.sheet.empty() || options.frame_set) && !options.viewer) {
     bd::Log("--sprite, --sheet, and --frame require --viewer");
+    PrintUsage();
+    return 2;
+  }
+  if (options.viewer && !options.map.empty()) {
+    bd::Log("--viewer and --map are separate modes");
+    PrintUsage();
+    return 2;
+  }
+  if ((options.camera_set || !options.overview.empty() || options.bench_set || options.overview_scale > 0) &&
+      options.map.empty()) {
+    bd::Log("--camera, --overview, --overview-scale, and --bench require --map");
     PrintUsage();
     return 2;
   }

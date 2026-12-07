@@ -79,7 +79,7 @@ void DrawMenuInternal(Framebuffer& fb, const MenuView& menu) {
   fb.FillRect(x, y, kMenuW, ph, kPanel);
   fb.StrokeRect(x, y, kMenuW, ph, kFocus, 2);
   DrawText(fb, x + 16, y + 10, "MENU", kInk, 2);
-  const char* items[] = {"RESUME", "VIEWER", "KEYBOARD"};
+  const char* items[] = {"RESUME", "MAPS", "VIEWER", "KEYBOARD"};
   for (int i = 0; i < kMenuCount; ++i) {
     const int iy = y + kMenuTop + i * kMenuItemH;
     if (i == menu.index) {

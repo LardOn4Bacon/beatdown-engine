@@ -39,8 +39,14 @@ ResolvedPath ResolveDataFile(const std::string& root, const std::string& relativ
 // Relative paths of .csp, .23, and .dat files, sorted without case.
 DataDirList ListSpriteFiles(const std::string& root);
 
+// Relative paths of .map files, sorted without case.
+DataDirList ListMapFiles(const std::string& root);
+
 // Recursive case-insensitive file-name match, relative paths, sorted.
 DataDirList FindFilesNamed(const std::string& root, const std::string& filename);
+
+// Case-insensitive file in one directory. Rejects directories.
+ResolvedPath FindFileInDir(const std::string& directory, const std::string& filename);
 
 FileBytes ReadFileBytes(const std::string& path);
 

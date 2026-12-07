@@ -1,0 +1,91 @@
+#pragma once
+
+#include "engine/result.hpp"
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace bd {
+
+// Mission map, light map, and lookup tables (docs/formats/map.md, lmp.md, lut.md).
+
+inline constexpr int kMapGrid = 200;
+inline constexpr int kMapRoofs = 64;
+inline constexpr int kMapRooms = 60;
+inline constexpr int kMapUnits = 216;
+inline constexpr int kMapUnitBytes = 164;
+inline constexpr int kMapSettingsBytes = 52;
+inline constexpr int kGameltRows = 16;
+inline constexpr int kGameltBytes = kGameltRows * 256;
+inline constexpr int kGametrBytes = 256 * 256;
+inline constexpr int kLightBytes = kMapGrid * kMapGrid;
+
+struct CellRect {
+  int32_t x0 = 0;
+  int32_t y0 = 0;
+  int32_t x1 = 0;
+  int32_t y1 = 0;
+};
+
+struct RoomRect {
+  CellRect box;
+  uint8_t kind = 0;
+};
+
+struct MapUnit {
+  uint16_t id = 0;
+  uint16_t x = 0;
+  uint16_t y = 0;
+  uint8_t state = 0;
+  uint8_t owner = 0;
+  int16_t hp = 0;
+  bool used = false;
+};
+
+struct MissionMap {
+  uint16_t version = 0;
+  uint16_t width = 0;
+  uint16_t height = 0;
+  std::vector<uint16_t> cells;
+  std::vector<CellRect> roofs;
+  std::vector<RoomRect> rooms;
+  std::vector<MapUnit> units;
+  std::string tileset;
+  std::string title;
+  std::string briefing;
+  std::array<uint8_t, kMapSettingsBytes> settings{};
+  bool night = false;
+  size_t trailing = 0;
+
+  uint16_t Cell(int x, int y) const { return cells[static_cast<size_t>(y) * kMapGrid + static_cast<size_t>(x)]; }
+};
+
+struct LightMap {
+  std::vector<uint8_t> level;
+
+  uint8_t At(int x, int y) const { return level[static_cast<size_t>(y) * kMapGrid + static_cast<size_t>(x)]; }
+};
+
+struct GameLt {
+  std::array<uint8_t, kGameltBytes> bytes{};
+
+  const uint8_t* Row(int row) const { return bytes.data() + static_cast<size_t>(row) * 256; }
+};
+
+struct GameTr {
+  std::array<uint8_t, kGametrBytes> bytes{};
+};
+
+Result<MissionMap> ParseMap(const uint8_t* data, size_t size);
+Result<LightMap> ParseLmp(const uint8_t* data, size_t size);
+Result<GameLt> ParseGamelt(const uint8_t* data, size_t size);
+Result<GameTr> ParseGametr(const uint8_t* data, size_t size);
+
+// "LA.til" drops the 4-character extension and becomes "LA.cti".
+Result<std::string> TilesetFileName(const std::string& tileset_field);
+// "M1.map" becomes "M1.lmp".
+Result<std::string> LightMapFileName(const std::string& map_filename);
+
+} // namespace bd

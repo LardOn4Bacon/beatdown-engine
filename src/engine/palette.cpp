@@ -88,6 +88,9 @@ Result<IndexedImage> ParseBmpImage(const uint8_t* data, size_t size) {
   }
   uint32_t bi_size = 0;
   ReadU32(data, size, 14, bi_size);
+  // decoder answer 2026-12-07, spec PR pending: pixels start right after the colour
+  // table. Game BMPs use a 1024-byte table (biClrUsed 0). bfOffBits is ignored.
+  // Bytes after the pixel array are ignored.
   const uint64_t pixel_at = 14ull + bi_size + static_cast<uint64_t>(palette.value.colors.size()) * 4ull;
   if (pixel_at > size) {
     return Result<IndexedImage>::Fail("BMP pixels start outside the file");

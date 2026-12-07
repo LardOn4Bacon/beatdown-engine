@@ -30,9 +30,9 @@ jobs:
           set -eu
           mkdir -p dist
           ./build/gen_fixtures build/ci-fixtures
-          ./build/beatdown --viewer --headless --base 640x480 \
+          ./build/beatdown --headless --base 640x480 \
             --data build/ci-fixtures \
-            --sprite res/sample.csp --frame 0 \
+            --map maps/sample.map --camera 0,0 \
             --screenshot dist/headless-screenshot.png
           python3 - <<'PY'
           from pathlib import Path

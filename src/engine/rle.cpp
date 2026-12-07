@@ -57,8 +57,8 @@ Result<Frame> DecodeAt(const uint8_t* body, size_t size, int height, bool check_
         continue;
       }
       if (code == 0x80) {
-        // 0x81-0xff are skips. 0x80 is not a defined row code.
-        return Result<Frame>::Fail("frame row opcode 0x80 is not defined");
+        // decoder answer 2026-12-07, spec PR pending: 0x80 is skip 0, a no-op.
+        continue;
       }
       const int literal = code;
       if (at > size || static_cast<size_t>(literal) > size - at) {

@@ -74,6 +74,10 @@ bool SpriteExtension(const std::filesystem::path& path) {
   return AsciiEqual(ext, ".csp") || AsciiEqual(ext, ".23") || AsciiEqual(ext, ".dat");
 }
 
+bool MapExtension(const std::filesystem::path& path) {
+  return AsciiEqual(path.extension().string(), ".map");
+}
+
 } // namespace
 
 DataDirList ListDataDir(const std::string& path) {
@@ -200,6 +204,37 @@ DataDirList ListSpriteFiles(const std::string& root) {
   std::sort(sprites.files.begin(), sprites.files.end(),
             [](const std::string& a, const std::string& b) { return AsciiLess(a, b); });
   return sprites;
+}
+
+DataDirList ListMapFiles(const std::string& root) {
+  DataDirList listed = ListDataDir(root);
+  if (!listed.error.empty()) {
+    return listed;
+  }
+  DataDirList maps;
+  for (const std::string& rel : listed.files) {
+    if (MapExtension(std::filesystem::path(rel))) {
+      maps.files.push_back(rel);
+    }
+  }
+  std::sort(maps.files.begin(), maps.files.end(),
+            [](const std::string& a, const std::string& b) { return AsciiLess(a, b); });
+  return maps;
+}
+
+ResolvedPath FindFileInDir(const std::string& directory, const std::string& filename) {
+  ResolvedPath result;
+  if (directory.empty() || filename.empty()) {
+    result.error = "file not found: " + filename;
+    return result;
+  }
+  const std::filesystem::path child = FindChild(directory, filename, false);
+  if (child.empty()) {
+    result.error = "file not found: " + filename;
+    return result;
+  }
+  result.path = child.string();
+  return result;
 }
 
 DataDirList FindFilesNamed(const std::string& root, const std::string& filename) {

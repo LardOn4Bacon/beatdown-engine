@@ -53,6 +53,8 @@ Rear buttons: [DEVICE.md](DEVICE.md).
 beatdown [--data DIR] [--windowed] [--headless] [--frames N]
          [--screenshot FILE] [--base 640x480|800x600] [--bindings FILE]
          [--viewer] [--sprite PATH] [--frame N] [--sheet FILE]
+         [--map PATH] [--camera X,Y] [--overview FILE] [--overview-scale N]
+         [--bench N]
 ```
 
 `--data` accepts the game root or the installer folder `Program_Executable_Files`. Names are matched without case. `--headless` uses SDL's dummy video driver. `--frames` exits after N frames (headless defaults to 1). `--screenshot` writes the logical frame, not the scaled window, as a PNG.
@@ -62,7 +64,12 @@ beatdown [--data DIR] [--windowed] [--headless] [--frames N]
 ```text
 beatdown --viewer --headless --data DIR --sprite res/sample.csp --frame 0 --screenshot out.png
 beatdown --viewer --headless --data DIR --sprite res/sample.csp --frames 4 --sheet out.png
+beatdown --map PATH --headless --camera X,Y --screenshot out.png
+beatdown --map PATH --headless --overview out.png --overview-scale N
+beatdown --map PATH --headless --bench N
 ```
+
+`--map` draws the play area. The right stick, d-pad, and the cursor near a screen edge scroll the camera, clamped to the map. Back, Select, or F2 toggles the cell and flag overlay. The MAPS menu lists `.map` files under the data folder. `--overview` writes the whole play area, scaled down so the longer side stays within 4096 unless `--overview-scale` asks for a factor. `--bench N` prints average and 95th-percentile milliseconds for N frames.
 
 `--frame` is the file-order frame index. `--frames` with `--sheet` is how many of those frames to put in the grid (0 means every frame). Sprites are drawn integer-scaled with nearest filtering inside the 640x480 view. The record has no hotspot, so none is drawn.
 

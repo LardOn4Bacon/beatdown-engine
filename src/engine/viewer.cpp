@@ -201,6 +201,9 @@ std::string Viewer::Select(const std::string& sprite, int flat_frame, bool flat_
     frame_index_ = 0;
   }
   RefreshPalette();
+  if (strict && (kind_ == Kind::Csp || kind_ == Kind::Banks) && !HasGamePalette()) {
+    return "game palette is BEATDOWN.DAT entry 4";
+  }
   if (strict && error_.empty()) {
     const Raster raster = CurrentRaster();
     if (!raster.error.empty()) {
@@ -305,9 +308,26 @@ std::string Viewer::file_name() const {
   return files_[static_cast<size_t>(file_index_)].name;
 }
 
+bool Viewer::HasGamePalette() const {
+  for (const NamedPalette& named : palettes_) {
+    if (named.from_entry4) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const Palette* Viewer::palette() const {
+  if ((kind_ == Kind::Csp || kind_ == Kind::Banks) && !palette_picked_) {
+    for (const NamedPalette& named : palettes_) {
+      if (named.from_entry4) {
+        return &named.palette;
+      }
+    }
+    return nullptr;
+  }
   if (palettes_.empty()) {
-    return &fallback_;
+    return nullptr;
   }
   const int index = std::clamp(palette_index_, 0, static_cast<int>(palettes_.size()) - 1);
   return &palettes_[static_cast<size_t>(index)].palette;
@@ -329,6 +349,8 @@ Result<Frame> Viewer::CurrentFrame() const {
 std::string Viewer::LoadCurrent() {
   kind_ = Kind::None;
   data_ = std::monostate{};
+  fixed_w_ = 0;
+  fixed_h_ = 0;
   if (file_index_ < 0 || file_index_ >= static_cast<int>(files_.size())) {
     return "no sprite file selected";
   }
@@ -340,8 +362,19 @@ std::string Viewer::LoadCurrent() {
   const std::filesystem::path path(file.path);
   const uint8_t* data = bytes.bytes.data();
   const size_t size = bytes.bytes.size();
+  const FrameSize fixed = FixedSpriteSize(file.name);
   if (AsciiExt(path, ".csp")) {
-    auto parsed = ParseCsp(data, size);
+    // decoder answer 2026-12-07, spec PR pending: shipped .csp files use group size 8.
+    if (fixed.width > 0) {
+      if (size < 2) {
+        return "csp is shorter than the group count";
+      }
+      const unsigned group = static_cast<unsigned>(data[0]) | (static_cast<unsigned>(data[1]) << 8);
+      if (group != 8) {
+        return "csp group size is " + std::to_string(group) + ", expected 8";
+      }
+    }
+    auto parsed = ParseCsp(data, size, fixed.width, fixed.height);
     if (!parsed) {
       return parsed.error;
     }
@@ -354,6 +387,8 @@ std::string Viewer::LoadCurrent() {
     if (!parsed) {
       return parsed.error;
     }
+    fixed_w_ = fixed.width;
+    fixed_h_ = fixed.height;
     data_ = std::move(parsed.value);
     kind_ = Kind::Banks;
     return {};
@@ -390,11 +425,6 @@ void Viewer::ConsiderPalette(const Palette& palette, int entry) {
 void Viewer::LoadPalettes() {
   palettes_.clear();
   notes_.clear();
-  fallback_.colors.resize(256);
-  for (int i = 0; i < 256; ++i) {
-    const auto channel = static_cast<uint8_t>(i);
-    fallback_.colors[static_cast<size_t>(i)] = Color{channel, channel, channel, 255};
-  }
   if (!root_.empty()) {
     const DataDirList found = FindFilesNamed(root_, "beatdown.dat");
     if (!found.error.empty()) {
@@ -423,12 +453,6 @@ void Viewer::LoadPalettes() {
         }
       }
     }
-  }
-  if (palettes_.empty()) {
-    NamedPalette gray;
-    gray.palette = fallback_;
-    gray.label = "INDEX GRAY";
-    palettes_.push_back(std::move(gray));
   }
   default_palette_ = 0;
   for (int i = 0; i < static_cast<int>(palettes_.size()); ++i) {
@@ -540,7 +564,8 @@ Viewer::Raster Viewer::RasterAtFlat(int flat) const {
     const auto& banks = std::get<BankContainer>(data_);
     const int bank = flat / kBankRecordCount;
     const int record = flat % kBankRecordCount;
-    auto decoded = DecodeBankRecord(banks.banks[static_cast<size_t>(bank)][static_cast<size_t>(record)]);
+    auto decoded = DecodeBankRecord(banks.banks[static_cast<size_t>(bank)][static_cast<size_t>(record)], fixed_w_,
+                                    fixed_h_);
     if (!decoded) {
       raster.error = decoded.error;
       return raster;
@@ -591,15 +616,25 @@ Viewer::Raster Viewer::CurrentRaster() const {
   return RasterAtFlat(FlatIndex());
 }
 
-const Palette& Viewer::DrawPalette(const Raster& raster) const {
+const Palette* Viewer::DrawPalette(const Raster& raster) const {
+  // decoder answer 2026-12-07, spec PR pending: a DAT bmp shown alone uses its
+  // embedded table. .csp and alforno.23 have no palette and use entry 4.
   if (!palette_picked_ && raster.has_embedded && !raster.embedded.colors.empty()) {
-    return raster.embedded;
+    return &raster.embedded;
+  }
+  if ((kind_ == Kind::Csp || kind_ == Kind::Banks) && !palette_picked_) {
+    for (const NamedPalette& named : palettes_) {
+      if (named.from_entry4) {
+        return &named.palette;
+      }
+    }
+    return nullptr;
   }
   if (!palettes_.empty()) {
     const int index = std::clamp(palette_index_, 0, static_cast<int>(palettes_.size()) - 1);
-    return palettes_[static_cast<size_t>(index)].palette;
+    return &palettes_[static_cast<size_t>(index)].palette;
   }
-  return fallback_;
+  return nullptr;
 }
 
 SpritePlacement Viewer::Placement(int fb_width, int fb_height) const {
@@ -668,9 +703,16 @@ void Viewer::Draw(Framebuffer& fb) const {
   DrawText(fb, 4, 20, Fit(frame_line, max_text), kInk, 1);
 
   const int shown_pal = palette_count() == 0 ? 0 : std::clamp(palette_index_, 0, palette_count() - 1);
-  std::string pal_label = "INDEX GRAY";
-  if (!palettes_.empty()) {
-    pal_label = palettes_[static_cast<size_t>(shown_pal)].label;
+  std::string pal_label = "NO PALETTE";
+  if (const Palette* active = DrawPalette(raster)) {
+    if (!palettes_.empty() && (palette_picked_ || kind_ == Kind::Archive)) {
+      pal_label = palettes_[static_cast<size_t>(shown_pal)].label;
+    } else if (HasGamePalette()) {
+      pal_label = "ENTRY 4";
+    } else if (raster.has_embedded) {
+      pal_label = "EMBEDDED";
+    }
+    (void)active;
   }
   std::string pal_line = "PAL " + std::to_string(shown_pal) + " OF " + std::to_string(palette_count()) + " " + pal_label;
   if (playing_) {
@@ -678,9 +720,9 @@ void Viewer::Draw(Framebuffer& fb) const {
   }
   DrawText(fb, 4, 29, Fit(pal_line, max_text), kInk, 1);
 
-  const Palette& strip = DrawPalette(raster);
-  if (!strip.colors.empty()) {
-    const int count = static_cast<int>(strip.colors.size());
+  const Palette* strip = DrawPalette(raster);
+  if (strip != nullptr && !strip->colors.empty()) {
+    const int count = static_cast<int>(strip->colors.size());
     int cell = fb.width() / count;
     if (cell < 1) {
       cell = 1;
@@ -690,7 +732,7 @@ void Viewer::Draw(Framebuffer& fb) const {
     const int y = kHeaderH;
     for (int i = 0; i < count && x < fb.width(); ++i) {
       const int w = std::min(cell, fb.width() - x);
-      fb.FillRect(x, y, w, kStripH, strip.colors[static_cast<size_t>(i)]);
+      fb.FillRect(x, y, w, kStripH, strip->colors[static_cast<size_t>(i)]);
       x += cell;
     }
   }
@@ -714,15 +756,19 @@ void Viewer::Draw(Framebuffer& fb) const {
         fb.FillRect(place.x + x, place.y + y, w, h, alt ? kCheckB : kCheckA);
       }
     }
-    const Palette& palette = DrawPalette(raster);
-    for (int y = 0; y < raster.height; ++y) {
-      for (int x = 0; x < raster.width; ++x) {
-        const int16_t index = raster.pixels[static_cast<size_t>(y * raster.width + x)];
-        if (index < 0) {
-          continue;
+    const Palette* palette = DrawPalette(raster);
+    if (palette == nullptr) {
+      DrawText(fb, 8, content_y, "NO GAME PALETTE", kBad, 1);
+    } else {
+      for (int y = 0; y < raster.height; ++y) {
+        for (int x = 0; x < raster.width; ++x) {
+          const int16_t index = raster.pixels[static_cast<size_t>(y * raster.width + x)];
+          if (index < 0) {
+            continue;
+          }
+          fb.FillRect(place.x + x * place.scale, place.y + y * place.scale, place.scale, place.scale,
+                      Lookup(*palette, index));
         }
-        fb.FillRect(place.x + x * place.scale, place.y + y * place.scale, place.scale, place.scale,
-                    Lookup(palette, index));
       }
     }
   }
@@ -786,7 +832,10 @@ Result<RgbaImage> Viewer::RenderSheet(int max_frames) const {
     if (cell.empty || cell.width <= 0 || cell.height <= 0) {
       continue;
     }
-    const Palette* palette = &DrawPalette(cell);
+    const Palette* palette = DrawPalette(cell);
+    if (palette == nullptr) {
+      return Result<RgbaImage>::Fail("game palette is BEATDOWN.DAT entry 4");
+    }
     const int col = i % columns;
     const int row = i / columns;
     const int origin_x = col * (cell_w + gap);
