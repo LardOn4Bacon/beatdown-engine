@@ -15,7 +15,7 @@ dnf install -y --setopt=install_weak_deps=False \
   gcc-c++ cmake pkgconf-pkg-config make \
   wayland-devel wayland-protocols-devel libxkbcommon-devel libdecor-devel \
   libX11-devel libXext-devel libXcursor-devel libXfixes-devel libXi-devel \
-  libXrandr-devel libXss-devel libXrender-devel \
+  libXrandr-devel libXScrnSaver-devel libXrender-devel \
   libdrm-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGL-devel \
   pulseaudio-libs-devel alsa-lib-devel \
   patchelf binutils file which curl ca-certificates tar gzip
