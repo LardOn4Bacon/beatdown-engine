@@ -12,3 +12,4 @@ No game data, extracted assets, or decompiled code belong in this repo. Tests us
 - [lmp.md](lmp.md) — light maps
 - [lut.md](lut.md) — `gamelt.lut` / `gametr.lut`
 - [cfg.md](cfg.md) — `res/beatdown.cfg` game config
+- [cpg.md](cpg.md) — campaign file and mission order
