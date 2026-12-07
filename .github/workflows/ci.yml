@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+
+jobs:
+  linux-x86_64:
+    name: Build (Linux x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake pkg-config libsdl2-dev
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build -j"$(nproc)"
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Headless screenshot
+        run: |
+          set -eu
+          mkdir -p dist
+          ./build/beatdown --headless --frames 2 --base 640x480 \
+            --screenshot dist/headless-screenshot.png \
+            --data tests/fixtures/sample
+          python3 - <<'PY'
+          from pathlib import Path
+          data = Path("dist/headless-screenshot.png").read_bytes()
+          assert data[:8] == b"\x89PNG\r\n\x1a\n", data[:8]
+          assert int.from_bytes(data[16:20], "big") == 640
+          assert int.from_bytes(data[20:24], "big") == 480
+          print(f"screenshot {len(data)} bytes 640x480")
+          PY
+
+      - name: Package
+        run: |
+          set -eu
+          mkdir -p dist/x86_64
+          cp build/beatdown dist/x86_64/beatdown
+          cp launch-beatdown.sh config/bindings.cfg packaging/beatdown.desktop dist/x86_64/
+          cp docs/DEVICE.md dist/x86_64/DEVICE.md
+          chmod +x dist/x86_64/launch-beatdown.sh dist/x86_64/beatdown
+          tar -C dist/x86_64 -czf dist/beatdown-linux-x86_64.tar.gz .
+
+      - name: Upload headless screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: headless-screenshot
+          path: dist/headless-screenshot.png
+          if-no-files-found: error
+
+      - name: Upload x86_64 build
+        uses: actions/upload-artifact@v4
+        with:
+          name: beatdown-linux-x86_64
+          path: dist/beatdown-linux-x86_64.tar.gz
+          if-no-files-found: error
+

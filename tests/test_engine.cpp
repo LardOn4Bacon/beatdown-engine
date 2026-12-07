@@ -1,0 +1,218 @@
+#include "engine/bindings.hpp"
+#include "engine/cursor.hpp"
+#include "engine/datadir.hpp"
+#include "engine/framebuffer.hpp"
+#include "engine/osk.hpp"
+#include "engine/pattern.hpp"
+#include "engine/png.hpp"
+#include "engine/scale.hpp"
+
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+
+namespace {
+
+int g_failed = 0;
+
+void Check(bool cond, const char* text, int line) {
+  if (!cond) {
+    std::cerr << "FAIL " << line << ": " << text << '\n';
+    ++g_failed;
+  }
+}
+
+#define CHECK(cond) Check(static_cast<bool>(cond), #cond, __LINE__)
+
+std::string ReadFile(const std::string& path) {
+  std::ifstream in(path);
+  return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+void TestScale() {
+  const bd::ScaleResult hd = bd::IntegerScale(1920, 1080, 640, 480);
+  CHECK(hd.scale == 2);
+  CHECK(hd.w == 1280);
+  CHECK(hd.h == 960);
+  CHECK(hd.x == 320);
+  CHECK(hd.y == 60);
+
+  const bd::ScaleResult svga = bd::IntegerScale(1920, 1080, 800, 600);
+  CHECK(svga.scale == 1);
+  CHECK(svga.w == 800);
+  CHECK(svga.h == 600);
+  CHECK(svga.x == 560);
+  CHECK(svga.y == 240);
+
+  const bd::ScaleResult exact = bd::IntegerScale(640, 480, 640, 480);
+  CHECK(exact.scale == 1);
+  CHECK(exact.x == 0);
+  CHECK(exact.y == 0);
+
+  const bd::ScaleResult tiny = bd::IntegerScale(320, 200, 640, 480);
+  CHECK(tiny.scale == 1);
+}
+
+void TestCursor() {
+  CHECK(bd::ApplyDeadzone(0.1f, 0.2f) == 0.f);
+  CHECK(std::fabs(bd::ApplyDeadzone(1.f, 0.2f) - 1.f) < 1e-5f);
+  CHECK(std::fabs(bd::ApplyDeadzone(0.6f, 0.2f) - 0.5f) < 1e-4f);
+  CHECK(std::fabs(bd::ApplyDeadzone(-0.6f, 0.2f) + 0.5f) < 1e-4f);
+  CHECK(bd::CursorFactor(0.f, 3.f, 4.f) == 1.f);
+  CHECK(bd::CursorFactor(1.f, 3.f, 4.f) == 4.f);
+  CHECK(std::fabs(bd::CursorFactor(0.5f, 3.f, 4.f) - 2.5f) < 1e-5f);
+
+  bd::Cursor cursor;
+  cursor.speed = 100.f;
+  cursor.accel = 3.f;
+  cursor.cap = 4.f;
+  cursor.max_x = 1000.f;
+  cursor.max_y = 1000.f;
+  cursor.Integrate(1.f, 0.f, 1.f);
+  CHECK(std::fabs(cursor.x - 100.f) < 1e-3f);
+  CHECK(std::fabs(cursor.hold - 1.f) < 1e-5f);
+  cursor.Integrate(1.f, 0.f, 1.f);
+  CHECK(std::fabs(cursor.x - 500.f) < 1e-2f);
+  cursor.Integrate(0.f, 0.f, 0.1f);
+  CHECK(cursor.hold == 0.f);
+}
+
+void TestBindings() {
+  const std::string file = ReadFile(BD_BINDINGS_PATH);
+  CHECK(file == bd::DefaultBindingsText());
+  std::vector<std::string> warnings;
+  const bd::Bindings bindings = bd::ParseBindings(file, &warnings);
+  CHECK(warnings.empty());
+  CHECK(std::fabs(bindings.deadzone - 0.20f) < 1e-6f);
+  CHECK(bindings.cursor_x == "leftx");
+  CHECK(bindings.camera_y == "righty");
+  CHECK(bd::CountSources(bindings, bd::Action::Confirm) == 3);
+  CHECK(bd::HasSource(bindings, bd::Action::Confirm, bd::SourceKind::ControllerButton, "a"));
+  CHECK(bd::HasSource(bindings, bd::Action::Confirm, bd::SourceKind::MouseButton, "left"));
+  CHECK(bd::HasSource(bindings, bd::Action::Confirm, bd::SourceKind::Key, "return"));
+  CHECK(bd::HasSource(bindings, bd::Action::AddSelect, bd::SourceKind::ControllerButton, "paddle1"));
+  CHECK(bd::HasSource(bindings, bd::Action::Queue, bd::SourceKind::ControllerButton, "paddle2"));
+  CHECK(bd::HasSource(bindings, bd::Action::Queue, bd::SourceKind::Key, "lctrl"));
+  CHECK(bd::HasSource(bindings, bd::Action::GroupPrev, bd::SourceKind::ControllerAxis, "triggerleft"));
+  CHECK(bd::HasSource(bindings, bd::Action::Menu, bd::SourceKind::ControllerButton, "start"));
+  CHECK(!bd::ActionFromName("palette"));
+}
+
+void TestOsk() {
+  bd::Osk osk;
+  osk.Toggle();
+  CHECK(osk.open);
+  CHECK(osk.FocusLabel() == "A");
+  CHECK(osk.Activate() == bd::OskResult::Append);
+  CHECK(osk.text == "A");
+  osk.row = 4;
+  osk.col = 0;
+  CHECK(osk.FocusLabel() == "BKSP");
+  osk.Move(1, 0);
+  CHECK(osk.FocusLabel() == "DONE");
+  CHECK(osk.Activate() == bd::OskResult::Close);
+  CHECK(!osk.open);
+  osk.open = true;
+  osk.text = "AB";
+  CHECK(osk.Backspace() == bd::OskResult::Backspace);
+  CHECK(osk.text == "A");
+  osk.text.clear();
+  CHECK(osk.Backspace() == bd::OskResult::Close);
+  CHECK(!osk.open);
+}
+
+void TestPattern() {
+  bd::Framebuffer fb(640, 480);
+  bd::FrameView view;
+  view.cursor_x = 320;
+  view.cursor_y = 240;
+  bd::DrawFrame(fb, view);
+
+  const bd::PatternLayout layout = bd::LayoutFor(640, 480);
+  CHECK(layout.tl.x == 8);
+  CHECK(layout.tl.y == 40);
+  CHECK(layout.tl.w == 308);
+  CHECK(layout.tl.h == 196);
+  CHECK(layout.tr.x == 324);
+  CHECK(layout.bl.y == 244);
+  CHECK(layout.br.x == 324);
+  CHECK(layout.br.y == 244);
+
+  const bd::Color red = fb.At(24, 48);
+  const bd::Color green = fb.At(340, 48);
+  const bd::Color blue = fb.At(24, 260);
+  const bd::Color yellow = fb.At(340, 260);
+  CHECK(red == (bd::Color{192, 57, 43, 255}));
+  CHECK(green == (bd::Color{30, 132, 73, 255}));
+  CHECK(blue == (bd::Color{36, 113, 163, 255}));
+  CHECK(yellow == (bd::Color{212, 172, 13, 255}));
+  CHECK(fb.At(0, 0) == (bd::Color{20, 24, 28, 255}));
+  CHECK(fb.At(0, 479) == (bd::Color{20, 24, 28, 255}));
+
+  bd::Framebuffer wide(800, 600);
+  bd::DrawFrame(wide, view);
+  const bd::PatternLayout wide_layout = bd::LayoutFor(800, 600);
+  CHECK(wide.At(wide_layout.tl.x + 4, wide_layout.tl.y + 4) == red);
+}
+
+void TestPng() {
+  const uint8_t pixel[4] = {255, 0, 0, 255};
+  const auto path = std::filesystem::temp_directory_path() / "beatdown-engine-pixel.png";
+  CHECK(bd::WritePng(path.string(), 1, 1, pixel));
+  const std::string bytes = ReadFile(path.string());
+  CHECK(bytes.size() > 24);
+  CHECK(static_cast<unsigned char>(bytes[0]) == 137);
+  CHECK(bytes[1] == 'P');
+  CHECK(bytes[2] == 'N');
+  CHECK(bytes[3] == 'G');
+  CHECK(bytes.substr(12, 4) == "IHDR");
+  CHECK(static_cast<unsigned char>(bytes[16]) == 0);
+  CHECK(static_cast<unsigned char>(bytes[19]) == 1);
+  CHECK(static_cast<unsigned char>(bytes[23]) == 1);
+  std::filesystem::remove(path);
+}
+
+void TestDataDir() {
+  const std::string fixture = BD_FIXTURE_DIR;
+  const bd::DataDirList listed = bd::ListDataDir(fixture);
+  CHECK(listed.error.empty());
+  CHECK(listed.files.size() == 1);
+  CHECK(listed.files[0] == "note.txt");
+
+  const bd::DataDirList missing = bd::ListDataDir(fixture + "-missing");
+  CHECK(!missing.error.empty());
+  CHECK(missing.files.empty());
+
+  const auto root = std::filesystem::temp_directory_path() / "beatdown-engine-list";
+  std::filesystem::remove_all(root);
+  std::filesystem::create_directories(root / "sub");
+  {
+    std::ofstream out(root / "sub" / "hello.txt");
+    out << "synthetic\n";
+  }
+  const bd::DataDirList nested = bd::ListDataDir(root.string());
+  CHECK(nested.error.empty());
+  CHECK(nested.files.size() == 1);
+  CHECK(nested.files[0] == "sub/hello.txt");
+  std::filesystem::remove_all(root);
+}
+
+} // namespace
+
+int main() {
+  TestScale();
+  TestCursor();
+  TestBindings();
+  TestOsk();
+  TestPattern();
+  TestPng();
+  TestDataDir();
+  if (g_failed != 0) {
+    std::cerr << g_failed << " check(s) failed\n";
+    return 1;
+  }
+  std::cout << "ok\n";
+  return 0;
+}

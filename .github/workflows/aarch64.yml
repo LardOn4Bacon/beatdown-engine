@@ -1,0 +1,45 @@
+name: aarch64
+
+on:
+  pull_request:
+  push:
+
+jobs:
+  fedora-44-aarch64:
+    name: Build (Fedora 44 aarch64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build in a Fedora 44 container
+        run: |
+          mkdir -p dist
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE":/src:ro \
+            -v "$GITHUB_WORKSPACE/dist":/out \
+            fedora:44 \
+            bash /src/ci/fedora-aarch64-build.sh
+
+      - name: Link check in a clean Fedora 44 container
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE":/src:ro \
+            -v "$GITHUB_WORKSPACE/dist":/out:ro \
+            fedora:44 \
+            bash /src/ci/fedora-aarch64-ldd-check.sh
+
+      - name: Upload Fedora 44 aarch64 package
+        uses: actions/upload-artifact@v4
+        with:
+          name: beatdown-fedora44-aarch64
+          path: dist/beatdown-fedora44-aarch64.tar.gz
+          if-no-files-found: error
+
+      - name: Upload aarch64 headless screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: headless-screenshot-aarch64
+          path: dist/headless-screenshot.png
+          if-no-files-found: error
