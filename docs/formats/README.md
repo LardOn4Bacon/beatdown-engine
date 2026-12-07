@@ -8,5 +8,6 @@ No game data, extracted assets, or decompiled code belong in this repo. Tests us
 - [sprite-container.md](sprite-container.md) — `BEATDOWN.DAT` / `alforno.23` container and shared RLE frames
 - [cti.md](cti.md) — city tilesets
 - [map.md](map.md) — mission maps, isometric layout and draw order
+- [map-objects.md](map-objects.md) — map units, building tables and mission win conditions
 - [lmp.md](lmp.md) — light maps
 - [lut.md](lut.md) — `gamelt.lut` / `gametr.lut`
