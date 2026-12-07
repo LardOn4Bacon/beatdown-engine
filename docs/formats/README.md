@@ -11,3 +11,4 @@ No game data, extracted assets, or decompiled code belong in this repo. Tests us
 - [map-objects.md](map-objects.md) — map units, building tables and mission win conditions
 - [lmp.md](lmp.md) — light maps
 - [lut.md](lut.md) — `gamelt.lut` / `gametr.lut`
+- [cfg.md](cfg.md) — `res/beatdown.cfg` game config
