@@ -121,9 +121,17 @@ Result<MissionMap> ParseMap(const uint8_t* data, size_t size) {
         !ReadU16(data, size, at + 0x04, unit.y)) {
       return Result<MissionMap>::Fail("map unit " + std::to_string(i) + " position could not be read");
     }
+    unit.order = data[at + 0x21];
     unit.state = data[at + 0x22];
     unit.owner = data[at + 0x24];
+    unit.behavior = data[at + 0x26];
+    unit.ammo = data[at + 0x2c];
     unit.running = data[at + 0x2d];
+    if (!ReadU16(data, size, at + 0x30, unit.cash) || !ReadU16(data, size, at + 0x32, unit.cash_cap)) {
+      return Result<MissionMap>::Fail("map unit " + std::to_string(i) + " cash could not be read");
+    }
+    unit.atk_bonus = data[at + 0x34];
+    unit.def_bonus = data[at + 0x35];
     uint16_t hp_raw = 0;
     uint16_t max_hp_raw = 0;
     if (!ReadU16(data, size, at + 0x36, hp_raw) || !ReadU16(data, size, at + 0x38, max_hp_raw)) {
@@ -131,6 +139,15 @@ Result<MissionMap> ParseMap(const uint8_t* data, size_t size) {
     }
     unit.hp = static_cast<int16_t>(hp_raw);
     unit.max_hp = static_cast<int16_t>(max_hp_raw);
+    unit.wp_dir = data[at + 0x41] == 0 ? 1 : data[at + 0x41];
+    for (int w = 0; w < 10; ++w) {
+      if (!ReadU32(data, size, at + 0x44 + static_cast<size_t>(w) * 4, unit.waypoints[w]) ||
+          !ReadU16(data, size, at + 0x6c + static_cast<size_t>(w) * 2, unit.waits[w])) {
+        return Result<MissionMap>::Fail("map unit " + std::to_string(i) + " route could not be read");
+      }
+    }
+    unit.wp_count = data[at + 0x80];
+    unit.wp_mode = data[at + 0x81];
     unit.type = data[at + 0x8c];
     unit.facing = data[at + 0x8d];
     unit.overlay = data[at + 0x8e];

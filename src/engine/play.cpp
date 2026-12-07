@@ -237,21 +237,46 @@ void Playfield::Reset(const MissionMap& map, const Tileset& tiles, const UnitTim
   width_ = std::max(0, static_cast<int>(map.width));
   height_ = std::max(0, static_cast<int>(map.height));
   flags_.assign(static_cast<size_t>(width_) * static_cast<size_t>(height_), 0);
+  sight_.assign(flags_.size(), 0);
   z_.assign(flags_.size(), 0);
   for (int y = 0; y < height_; ++y) {
     for (int x = 0; x < width_; ++x) {
       const int id = map.Cell(x, y);
       uint16_t flags = 0;
+      uint16_t sight = 0;
       uint8_t z = 0;
       if (id >= 0 && static_cast<size_t>(id) < tiles.defs.size()) {
-        flags = tiles.defs[static_cast<size_t>(id)].flags;
-        z = tiles.defs[static_cast<size_t>(id)].z;
+        const TileDef& def = tiles.defs[static_cast<size_t>(id)];
+        flags = def.flags;
+        sight = flags;
+        z = def.z;
+        // pathing.md: a non-zero def byte +1 sends the sight test to the next def.
+        if (def.scratch != 0 && static_cast<size_t>(id) + 1 < tiles.defs.size()) {
+          sight = tiles.defs[static_cast<size_t>(id) + 1].flags;
+        }
       }
       const size_t at = static_cast<size_t>(y * width_ + x);
       flags_[at] = flags;
+      sight_[at] = sight;
       z_[at] = z;
     }
   }
+  rooms_.clear();
+  for (const RoomRect& room : map.rooms) {
+    Room copy;
+    copy.x0 = room.box.x0;
+    copy.y0 = room.box.y0;
+    copy.x1 = room.box.x1;
+    copy.y1 = room.box.y1;
+    copy.kind = room.kind;
+    rooms_.push_back(copy);
+  }
+  shots_.clear();
+  bombs_ = 0;
+  tick_index_ = 0;
+  cop_search_ = 0;
+  cop_searched_ = false;
+  gangs_ = {};
   actors_.assign(kMapUnits, {});
   for (int i = 0; i < static_cast<int>(map.units.size()) && i < kMapUnits; ++i) {
     const MapUnit& unit = map.units[static_cast<size_t>(i)];
@@ -259,7 +284,10 @@ void Playfield::Reset(const MissionMap& map, const Tileset& tiles, const UnitTim
       continue;
     }
     Actor& actor = actors_[static_cast<size_t>(i)];
+    const UnitTimingRow& row = timing_.ForType(unit.type);
     actor.used = true;
+    actor.seen = true;
+    actor.owner = unit.owner;
     actor.player = unit.owner == kPlayerOwner && unit.hp > 0;
     actor.world_x = unit.x;
     actor.world_y = unit.y;
@@ -267,9 +295,33 @@ void Playfield::Reset(const MissionMap& map, const Tileset& tiles, const UnitTim
     actor.frame = unit.frame < 8 ? unit.frame : 0;
     actor.state = unit.state;
     actor.type = unit.type;
+    actor.order = unit.order;
+    actor.behavior = unit.behavior;
+    actor.ammo = unit.ammo;
+    actor.atk_bonus = unit.atk_bonus;
+    actor.def_bonus = unit.def_bonus;
     actor.hp = unit.hp;
+    actor.max_hp = unit.max_hp > 0 ? unit.max_hp : static_cast<int>(row.max_hp);
+    actor.cash = unit.cash;
+    actor.cash_cap = unit.cash_cap != 0 ? unit.cash_cap : static_cast<int>(row.cash_cap);
     actor.running = unit.running != 0;
-    actor.selected = actor.player && unit.selected != 0 && unit.state < 0x16;
+    actor.selected = actor.player && unit.selected != 0 && unit.state < 0x16 && unit.hp > 0;
+    actor.target = -1;
+    actor.wp_count = unit.wp_count > 10 ? 10 : unit.wp_count;
+    actor.wp_mode = unit.wp_mode;
+    actor.wp_dir = unit.wp_dir == 0 ? 1 : unit.wp_dir;
+    actor.home_cell = static_cast<int>(unit.waypoints[9]);
+    for (int w = 0; w < 10; ++w) {
+      actor.wp[static_cast<size_t>(w)] = static_cast<int>(unit.waypoints[w]);
+      actor.wp_wait[static_cast<size_t>(w)] = unit.waits[w];
+    }
+    if (i < 128 && unit.owner < 4) {
+      gangs_[static_cast<size_t>(unit.owner)].ever += 1;
+      gangs_[static_cast<size_t>(unit.owner)].alive += 1;
+    }
+  }
+  for (int owner = kComputerOwnerLo; owner <= kComputerOwnerHi; ++owner) {
+    gangs_[static_cast<size_t>(owner)].computer = 1;
   }
   for (std::vector<int>& group : groups_) {
     group.clear();
@@ -278,8 +330,8 @@ void Playfield::Reset(const MissionMap& map, const Tileset& tiles, const UnitTim
   now_ = 0;
   have_order_ = false;
   rng_ = 1;
-  note_ = "path: docs/rules/pathing.md, A* 8-way, cost 2 straight and 4 diagonal, "
-          "h = dx*dx + dy*dy, 500 expansions. Edge 0x11 / 0x09, solid 0x39, destination 0x21.";
+  note_ = "path: docs/rules/pathing.md. combat: docs/rules/combat.md (splash is centre+N+NE+E). "
+          "economy: docs/rules/economy.md. ai: docs/rules/ai.md. tick 16 ms, seed 1.";
 }
 
 bool Playfield::Selectable(const Actor& actor) const {
@@ -523,6 +575,7 @@ void Playfield::Halt(Actor& actor) {
   actor.frame = 0;
   actor.last_frame = now_;
   actor.idle_timer = now_ - Rand();
+  actor.route_timer = now_;
 }
 
 void Playfield::TryBegin(int slot) {
@@ -853,7 +906,9 @@ void Playfield::Tick(int64_t dt_ms) {
   if (dt_ms < 0) {
     dt_ms = 0;
   }
+  last_dt_ = dt_ms;
   now_ += dt_ms;
+  ++tick_index_;
   for (Actor& actor : actors_) {
     if (!actor.used || !actor.stepping) {
       continue;
@@ -864,15 +919,62 @@ void Playfield::Tick(int64_t dt_ms) {
       actor.world_y = Lerp(actor.from_y, actor.to_y, elapsed, actor.step_ms);
     }
   }
-  for (int i = 0; i < static_cast<int>(actors_.size()); ++i) {
-    Actor& actor = actors_[static_cast<size_t>(i)];
-    if (!actor.used || !actor.player) {
-      continue;
+  auto body = [&](int slot, bool regen_cop) {
+    Actor& actor = actors_[static_cast<size_t>(slot)];
+    if (!actor.used && !actor.seen) {
+      return;
     }
-    Resolve(i);
-    if (actor.used) {
+    DeathCheck(slot);
+    Timers(slot);
+    if (!actor.used || actor.state >= 0x16) {
+      return;
+    }
+    if (actor.order == 0x15 && !actor.stepping) {
+      actor.path.clear();
+      actor.waiting = false;
+    }
+    Resolve(slot);
+    if (slot < 128 && actor.owner >= 0 && actor.owner < 4 && gangs_[static_cast<size_t>(actor.owner)].computer != 0 &&
+        actor.order != 0x15) {
+      GangAI(slot);
+    } else if (slot >= 200) {
+      CopAI(slot);
+    } else if (slot >= 128) {
+      NeutralAI(slot);
+    }
+    if (actor.attacking || actor.state == 3 || actor.state == 4) {
+      AttackThink(slot);
+    }
+    if (actor.used && actor.state < 0x16) {
       AdvanceAnim(actor);
     }
+    if (regen_cop) {
+      Regen(slot, true);
+    } else if (slot >= 128 && slot < 200) {
+      Regen(slot, false);
+    }
+  };
+  for (int i = 0; i < 128; ++i) {
+    body(i, false);
+  }
+  for (int i = 128; i < 200; ++i) {
+    body(i, false);
+  }
+  if (now_ - cop_search_ >= kCopSearchMs) {
+    cop_searched_ = false;
+    cop_search_ = now_;
+  }
+  for (int i = 200; i < kMapUnits; ++i) {
+    body(i, true);
+  }
+  AdvanceShots();
+  for (Gang& gang : gangs_) {
+    if (gang.under != 0 && now_ >= gang.under_until) {
+      gang.under = 0;
+    }
+  }
+  if (debug_every_ > 0 && tick_index_ % debug_every_ == 0) {
+    LogState();
   }
 }
 
@@ -990,7 +1092,10 @@ std::vector<UnitPose> Playfield::Poses() const {
   std::vector<UnitPose> poses;
   for (int i = 0; i < static_cast<int>(actors_.size()); ++i) {
     const Actor& actor = actors_[static_cast<size_t>(i)];
-    if (!actor.used) {
+    if (!actor.used && actor.state != 0xFE) {
+      continue;
+    }
+    if (!actor.seen) {
       continue;
     }
     UnitPose pose;
@@ -1003,6 +1108,10 @@ std::vector<UnitPose> Playfield::Poses() const {
     pose.running = actor.running;
     pose.selected = actor.selected;
     pose.live_frame = true;
+    pose.hp = actor.hp;
+    pose.max_hp = actor.max_hp;
+    pose.splash = actor.splash;
+    pose.splash_frame = actor.splash_frame;
     poses.push_back(pose);
   }
   return poses;

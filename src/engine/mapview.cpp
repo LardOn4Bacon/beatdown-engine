@@ -893,6 +893,8 @@ std::string MapSession::Draw(Framebuffer& fb, double fps, double render_ms, int 
     return error;
   }
   DrawPathMarks(fb, camera.x, camera.y, play_.marks());
+  play_.DrawShots(fb, camera.x, camera.y);
+  play_.DrawHud(fb);
   if (box) {
     fb.StrokeRect(box_x0, box_y0, box_x1 - box_x0, box_y1 - box_y0, kFocus, 1);
   }
@@ -978,6 +980,22 @@ void MapSession::PlayTick(int64_t dt_ms) {
   }
   play_.Tick(dt_ms);
   renderer_.ApplyPoses(play_.Poses());
+}
+
+FightBenchStats MapSession::CombatBench(int ticks) {
+  FightBenchStats stats;
+  if (!active || ticks < 1) {
+    return stats;
+  }
+  const auto start = std::chrono::steady_clock::now();
+  for (int i = 0; i < ticks; ++i) {
+    play_.Tick(kSimTickMs);
+  }
+  renderer_.ApplyPoses(play_.Poses());
+  stats.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+  stats.ticks = ticks;
+  stats.ai = play_.computer_gangs();
+  return stats;
 }
 
 void DrawMapList(Framebuffer& fb, const std::vector<std::string>& names, int index) {

@@ -311,6 +311,9 @@ int Run(const Options& options) {
     const PathBenchStats paths = maps.renderer().PathBench(options.bench_frames);
     Log("path bench units=" + std::to_string(paths.units) + " reached=" + std::to_string(paths.reached) + " " +
         std::to_string(paths.ms) + "ms");
+    const FightBenchStats fight = maps.CombatBench(options.bench_frames);
+    Log("combat bench ticks=" + std::to_string(fight.ticks) + " ai=" + std::to_string(fight.ai) + " " +
+        std::to_string(fight.ms) + "ms");
   }
   const bool batch_only = (options.bench_set || !options.overview.empty() || !options.anim_test.empty()) &&
                            options.screenshot.empty() && options.frames <= 0 && options.headless;
@@ -451,10 +454,16 @@ int Run(const Options& options) {
   }
   int64_t script_clock = 0;
   if (scripted) {
-    const int script_frames = static_cast<int>(script.end_ms() / 16) + 1;
+    const int script_frames = static_cast<int>(script.end_ms() / kSimTickMs) + 1;
     if (script_frames > frame_limit) {
       frame_limit = script_frames;
     }
+  }
+  if (options.sim_set) {
+    frame_limit = options.sim_ticks;
+  }
+  if (maps.active && options.debug_every > 0) {
+    maps.SetDebugEvery(options.debug_every);
   }
 
   using clock = std::chrono::steady_clock;
@@ -468,8 +477,8 @@ int Run(const Options& options) {
     const auto now = clock::now();
     double dt = std::chrono::duration<double>(now - previous).count();
     previous = now;
-    if (scripted) {
-      dt = 0.016;
+    if (scripted || options.sim_set) {
+      dt = static_cast<double>(kSimTickMs) / 1000.0;
     } else if (dt > 0.25) {
       dt = 0.25;
     }
@@ -633,9 +642,16 @@ int Run(const Options& options) {
         boxing = false;
       }
       if (frame_input.Pressed(Action::Command1)) {
-        const bool queued = frame_input.Down(Action::Queue);
-        if (maps.PlayOrderAt(world_x, world_y, queued, map_time_ms)) {
-          Log(std::string(queued ? "queue move" : "move"));
+        const int target = maps.PlayUnitAt(world_x, world_y);
+        if (target >= 0 && maps.play().owner(target) != kPlayerOwner) {
+          if (maps.PlayAttack(target)) {
+            Log("attack " + std::to_string(target));
+          }
+        } else {
+          const bool queued = frame_input.Down(Action::Queue);
+          if (maps.PlayOrderAt(world_x, world_y, queued, map_time_ms)) {
+            Log(std::string(queued ? "queue move" : "move"));
+          }
         }
       }
       if (frame_input.Pressed(Action::Command2)) {
@@ -724,7 +740,8 @@ int Run(const Options& options) {
     }
 
     if (maps.active) {
-      maps.PlayTick(static_cast<int64_t>(std::llround(dt * 1000.0)));
+      const int64_t step = (scripted || options.sim_set) ? kSimTickMs : static_cast<int64_t>(std::llround(dt * 1000.0));
+      maps.PlayTick(step);
     }
 
     FrameView view;
@@ -790,8 +807,8 @@ int Run(const Options& options) {
     if (!options.anim_time_set) {
       map_time_ms += static_cast<int64_t>(std::llround(dt * 1000.0));
     }
-    if (scripted) {
-      script_clock += 16;
+    if (scripted || options.sim_set) {
+      script_clock += kSimTickMs;
     }
 
     SDL_UpdateTexture(texture, nullptr, fb.pixels(), fb.pitch());
@@ -805,6 +822,10 @@ int Run(const Options& options) {
     if (frame_limit > 0 && frame >= frame_limit) {
       quit = true;
     }
+  }
+
+  if (options.sim_set && maps.active) {
+    maps.LogPlay();
   }
 
   if (!options.screenshot.empty()) {

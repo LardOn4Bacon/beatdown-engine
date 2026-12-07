@@ -22,6 +22,11 @@ int main(int argc, char** argv) {
     std::cerr << play << '\n';
     return 1;
   }
+  const std::string fight = synthetic::WriteFightFixtures(argv[1]);
+  if (!fight.empty()) {
+    std::cerr << fight << '\n';
+    return 1;
+  }
   std::cout << "fixtures: " << argv[1] << '\n';
   return 0;
 }

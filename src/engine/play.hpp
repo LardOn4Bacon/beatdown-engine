@@ -6,6 +6,7 @@
 #include "engine/mapfile.hpp"
 #include "engine/units.hpp"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -33,6 +34,80 @@ inline constexpr uint16_t kSolidFlags = 0x39;
 // Path marks are a screen overlay so a headless shot can show the route.
 // The rules do not name a path graphic.
 inline constexpr Color kPathColor{64, 196, 255, 255};
+
+// Fixed sim step. The script clock already advances 16 ms per frame, and
+// units.md says a fixed-rate engine takes the first tick after each period.
+// 16 ms is above 15 fps, so projectile hits use the cell under the new position.
+inline constexpr int kSimTickMs = 16;
+// The C runtime seed is not in the spec. Scripted runs share this seed.
+// provisional.
+inline constexpr uint32_t kSimSeed = 1;
+
+// docs/rules/combat.md
+inline constexpr int kRangedClosePx = 231;
+inline constexpr int kMeleeClosePx = 53;
+inline constexpr int kBulletPx = 350;
+inline constexpr int kBulletMs = 600;
+inline constexpr int kBombPx = 310;
+inline constexpr int kBombMs = 1200;
+inline constexpr int kFlamePx = 90;
+inline constexpr int kFlameMs = 580;
+inline constexpr int kShotRangePx = 350;
+inline constexpr int kIllinatorPx = 310;
+inline constexpr int kAllyPx = 198;
+inline constexpr int kUnderAttackMs = 500;
+inline constexpr int kPuffUpdates = 8;
+inline constexpr int kFireUpdates = 18;
+inline constexpr int kBombSpinMs = 80;
+inline constexpr int kFlameAnimMs = 28;
+inline constexpr int kSplashStepMs = 40;
+// The arc byte table at 0x432520 is not in the docs.
+// provisional: a triangle peaking at this many pixels.
+inline constexpr int kFireBombArcPeak = 24;
+
+// docs/rules/ai.md. A try is one issued path, not one 16 ms tick: counting
+// every tick would drop a chase before a single step. provisional.
+inline constexpr int kGangGiveUp = 11;
+inline constexpr int kCopChaseGiveUp = 9;
+inline constexpr int kCopFightGiveUp = 15;
+inline constexpr int kCopFarPx = 528;
+inline constexpr int kCopClosePx = 66;
+inline constexpr int kCopSearchMs = 4000;
+inline constexpr int kCrimeMugMs = 22000;
+inline constexpr int kCrimeHitMs = 28000;
+inline constexpr int kCrimeCandyMs = 12000;
+// docs/rules/ai.md: shipped maps use +0x26 = 4 for the john behaviour entry.
+inline constexpr int kJohnBehavior = 4;
+
+// docs/rules/economy.md. "about 17 s" and "about 15 s" are not exact.
+// provisional.
+inline constexpr int kHookerBusyMs = 17000;
+inline constexpr int kJohnBusyMs = 15000;
+inline constexpr int kHookerRestMs = 23000;
+inline constexpr int kNeutralRegenMs = 15000;
+inline constexpr int kCopRegenMs = 5000;
+inline constexpr int kMugPx = 56;
+inline constexpr int kPayPx = 66;
+inline constexpr int kDonPx = 297;
+inline constexpr int kMarkerSteps = 16;
+
+// economy.md open guess: nothing writes gang +0x2c. In single player the rival
+// gangs are the computer. provisional.
+inline constexpr int kComputerOwnerLo = 1;
+inline constexpr int kComputerOwnerHi = 3;
+
+inline constexpr Color kShotBullet{255, 240, 80, 255};
+inline constexpr Color kShotBomb{255, 120, 20, 255};
+inline constexpr Color kShotFlame{255, 60, 20, 255};
+inline constexpr Color kShotFire{180, 40, 10, 255};
+inline constexpr Color kHudInk{255, 255, 255, 255};
+inline constexpr Color kHudBack{0, 0, 0, 255};
+
+struct FightBenchStats {
+  int ticks = 0;
+  int ai = 0;
+  double ms = 0;
+};
 
 struct GridCell {
   int x = 0;
@@ -81,6 +156,20 @@ class Playfield {
   void Group(int which, bool assign);
   bool Order(int cell_x, int cell_y, bool queue);
   void Stop();
+  // X on an enemy. One attack cycle at that unit's cell. docs/rules/combat.md.
+  bool Attack(int target_slot);
+  int HitAny(int world_x, int world_y) const;
+
+  bool Recruit(int type);
+  bool Mug(int victim);
+  bool BuyAmmo();
+  // 0 NOPAIN, 1 CRAZZ, 2 HEAL V, 3 HEAL X.
+  bool BuyCandy(int which);
+  bool GiveCash(int receiver);
+
+  void SetDebugEvery(int ticks);
+  void SetSeed(uint32_t seed);
+  void LogState() const;
 
   bool selected(int slot) const;
   int selected_count() const;
@@ -90,6 +179,19 @@ class Playfield {
   int world_y(int slot) const;
   int facing(int slot) const;
   int state(int slot) const;
+  int hp(int slot) const;
+  int max_hp(int slot) const;
+  int cash(int slot) const;
+  int ammo(int slot) const;
+  int order_of(int slot) const;
+  int owner(int slot) const;
+  int unit_type(int slot) const;
+  int score(int gang) const;
+  int alive(int gang) const;
+  int bombs() const { return bombs_; }
+  int computer_gangs() const;
+  uint32_t seed() const { return rng_; }
+  int64_t now() const { return now_; }
   bool running(int slot) const;
   int step_ms(int slot) const;
   bool idle(int slot) const;
@@ -97,6 +199,8 @@ class Playfield {
   std::vector<GridCell> route(int slot) const;
   std::vector<GridCell> marks() const;
   std::vector<UnitPose> Poses() const;
+  void DrawShots(Framebuffer& fb, int camera_x, int camera_y) const;
+  void DrawHud(Framebuffer& fb) const;
   int group_index() const { return group_index_; }
   const std::string& note() const { return note_; }
   const UnitTiming& timing() const { return timing_; }
@@ -111,8 +215,20 @@ class Playfield {
     int frame = 0;
     int state = 0;
     int type = 0;
+    int owner = 0;
     int hp = 0;
+    int max_hp = 0;
+    int ammo = 0;
+    int atk_bonus = 0;
+    int def_bonus = 0;
+    int cash = 0;
+    int cash_cap = 0;
     int order = 0;
+    int behavior = 0;
+    int target = -1;
+    int target_x = 0;
+    int target_y = 0;
+    bool attacking = false;
     bool running = false;
     bool selected = false;
     std::vector<GridCell> path;
@@ -129,6 +245,73 @@ class Playfield {
     int64_t wait_start = 0;
     int64_t last_frame = 0;
     int64_t idle_timer = 0;
+    int64_t last_think = 0;
+    int64_t route_timer = 0;
+    int64_t regen_stamp = 0;
+    int64_t cuff_until = 0;
+    int64_t busy_until = 0;
+    int64_t death_stamp = 0;
+    int path_tries = 0;
+    int wp_count = 0;
+    int wp_index = 0;
+    int wp_mode = 0;
+    int wp_dir = 1;
+    int home_cell = 0;
+    std::array<int, 10> wp{};
+    std::array<int, 10> wp_wait{};
+    bool splash = false;
+    int splash_frame = 0;
+    int64_t splash_stamp = 0;
+    bool cash_marker = false;
+    int marker_frame = 0;
+    int64_t marker_stamp = 0;
+    int candy = 0;
+    int candy_ms = 220;
+    int fade = 0;
+    bool seen = false;
+  };
+
+  struct Gang {
+    int kills[4]{};
+    int cops = 0;
+    int pedestrians = 0;
+    int hookers = 0;
+    int looted = 0;
+    int mugged = 0;
+    int pimp = 0;
+    int ever = 0;
+    int alive = 0;
+    int computer = 0;
+    int under = 0;
+    int64_t under_until = 0;
+    int won = 0;
+  };
+
+  struct Shot {
+    int kind = 0;
+    int owner = 0;
+    int shooter = -1;
+    int atk = 0;
+    int x0 = 0;
+    int y0 = 0;
+    int x1 = 0;
+    int y1 = 0;
+    int x = 0;
+    int y = 0;
+    int64_t t0 = 0;
+    int64_t t1 = 1;
+    int updates = 0;
+    int frame = 0;
+    int64_t frame_stamp = 0;
+    bool live = true;
+  };
+
+  struct Room {
+    int x0 = 0;
+    int y0 = 0;
+    int x1 = 0;
+    int y1 = 0;
+    uint8_t kind = 0;
   };
 
   bool Selectable(const Actor& actor) const;
@@ -151,12 +334,63 @@ class Playfield {
   void AdvanceAnim(Actor& actor);
   bool Issue(Actor& actor, int slot, int cell_x, int cell_y, bool queue, bool group);
 
+  const Actor* At(int slot) const;
+  bool Alive(const Actor& actor) const;
+  bool GangMember(int slot) const;
+  int CentreX(int cell) const;
+  int CentreY(int cell) const;
+  bool SightBlocked(int x0, int y0, int x1, int y1) const;
+  bool SightAt(int px, int py) const;
+  bool MeleeWall(int cx, int cy, int nx, int ny) const;
+  bool AxisRange(const Actor& a, const Actor& b, int px) const;
+  int Euclid2(int x0, int y0, int x1, int y1) const;
+  void FaceCell(Actor& actor, int cell_x, int cell_y);
+  void FacedCell(const Actor& actor, int& x, int& y) const;
+  bool BeginAttack(int slot, int target, bool hold);
+  void AttackThink(int slot);
+  void ActFrame(int slot, int frame);
+  void CancelAttack(Actor& actor);
+  void SpawnShot(int slot, int kind, int length, int flight_ms);
+  void AdvanceShots();
+  void WalkShot(Shot& shot, int x0, int y0, int x1, int y1, bool stop);
+  void HitCell(Shot& shot, int cx, int cy, bool stop, bool& hit);
+  void ApplyHit(int victim, int attacker, int damage);
+  void CreditKill(int killer, int victim);
+  void React(int victim, int attacker);
+  void ReportCrime(int criminal, int victim, int code);
+  int NearestCop(int x, int y, int exclude) const;
+  void Cuff(int slot, int ms);
+  bool PathToward(int slot, int cell_x, int cell_y);
+  void CloseIn(int slot);
+  void GangAI(int slot);
+  void CopAI(int slot);
+  void NeutralAI(int slot);
+  void FollowRoute(int slot);
+  void DeathCheck(int slot);
+  void Timers(int slot);
+  void Regen(int slot, bool cop);
+  int UnitInCell(int x, int y, int ignore) const;
+  bool InRoomKind(int x, int y, int kind) const;
+  void ShowCash(Actor& actor);
+  int Pay(Actor& from, Actor& to, int amount);
+  int SelectedLeader() const;
+
   UnitTiming timing_{};
   int width_ = 0;
   int height_ = 0;
   std::vector<uint16_t> flags_;
+  std::vector<uint16_t> sight_;
   std::vector<uint8_t> z_;
   std::vector<Actor> actors_;
+  std::array<Gang, 5> gangs_{};
+  std::vector<Shot> shots_;
+  std::vector<Room> rooms_;
+  int bombs_ = 0;
+  int debug_every_ = 0;
+  int tick_index_ = 0;
+  int64_t last_dt_ = kSimTickMs;
+  int64_t cop_search_ = 0;
+  bool cop_searched_ = false;
   std::vector<int> groups_[kControlGroups];
   int group_index_ = 0;
   int64_t now_ = 0;

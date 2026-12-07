@@ -136,6 +136,11 @@ struct MapSession {
   int PlayCycle(int dir, int view_w, int view_h);
   void PlayGroup(int which, bool assign);
   void PlayTick(int64_t dt_ms);
+  FightBenchStats CombatBench(int ticks);
+  int PlayUnitAt(int world_x, int world_y) const { return play_.HitAny(world_x, world_y); }
+  bool PlayAttack(int slot) { return play_.Attack(slot); }
+  void LogPlay() const { play_.LogState(); }
+  void SetDebugEvery(int ticks) { play_.SetDebugEvery(ticks); }
   int SelectedCount() const { return play_.selected_count(); }
   const Playfield& play() const { return play_; }
 

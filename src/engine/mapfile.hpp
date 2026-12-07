@@ -38,12 +38,30 @@ struct MapUnit {
   uint16_t id = 0;
   uint16_t x = 0;
   uint16_t y = 0;
+  // +0x21 order. docs/rules/ai.md.
+  uint8_t order = 0;
   // +0x22 action. 0 idle, 1-2 walk, 3-4 attack, 0x16 hit, 0x17-0x18 dead, 0xFE unused.
   uint8_t state = 0;
   uint8_t owner = 0;
+  // +0x26 behaviour. docs/rules/ai.md: 4 selects a john in shipped maps.
+  uint8_t behavior = 0;
+  // +0x2c ammo.
+  uint8_t ammo = 0;
   uint8_t running = 0;
+  // +0x30 cash, +0x32 cap. docs/rules/economy.md.
+  uint16_t cash = 0;
+  uint16_t cash_cap = 0;
+  uint8_t atk_bonus = 0;
+  uint8_t def_bonus = 0;
   int16_t hp = 0;
   int16_t max_hp = 0;
+  // +0x41 ping-pong direction. docs/rules/ai.md.
+  uint8_t wp_dir = 1;
+  uint32_t waypoints[10]{};
+  uint16_t waits[10]{};
+  uint8_t wp_count = 0;
+  // +0x81: 0 loop, 1 ping-pong.
+  uint8_t wp_mode = 0;
   uint8_t type = 0;
   uint8_t facing = 0;
   uint8_t frame = 0;
