@@ -49,6 +49,38 @@ jobs:
           assert int.from_bytes(sheet[16:20], "big") == 8 * 84 + 7
           assert int.from_bytes(sheet[20:24], "big") == 6 * 90 + 5
           print(f"anim sheet {len(sheet)} bytes")
+          import struct, zlib
+          def rgba(path):
+              data = Path(path).read_bytes()
+              assert data[:8] == b"\x89PNG\r\n\x1a\n"
+              pos, w, h, idat = 8, 0, 0, b""
+              while pos + 8 <= len(data):
+                  n, typ = struct.unpack(">I4s", data[pos:pos+8])
+                  chunk = data[pos+8:pos+8+n]
+                  pos += 12 + n
+                  if typ == b"IHDR":
+                      w, h = struct.unpack(">II", chunk[:8])
+                  elif typ == b"IDAT":
+                      idat += chunk
+                  elif typ == b"IEND":
+                      break
+              raw = zlib.decompress(idat)
+              stride = w * 4
+              rows = []
+              i = 0
+              for _ in range(h):
+                  assert raw[i] == 0
+                  i += 1
+                  rows.append(raw[i:i+stride])
+                  i += stride
+              return rows
+          def has(rows, r, g, b):
+              return any(row[x] == r and row[x+1] == g and row[x+2] == b for row in rows for x in range(0, len(row), 4))
+          select = rgba("build/select.png")
+          path = rgba("build/path.png")
+          assert has(select, 244, 208, 63), "selection box missing"
+          assert has(path, 64, 196, 255), "path mark missing"
+          print("selection and path screenshots")
           PY
 
       - name: Package

@@ -15,7 +15,7 @@ void PrintUsage() {
       << "                [--viewer] [--sprite PATH] [--frame N] [--sheet FILE]\n"
       << "                [--map PATH] [--camera X,Y] [--overview FILE] [--overview-scale N]\n"
       << "                [--bench N] [--units on|off] [--demo] [--anim-time MS]\n"
-      << "                [--anim-test FILE] [--anim-bank N]\n"
+      << "                [--anim-test FILE] [--anim-bank N] [--script FILE]\n"
       << "\n"
       << "Point --data at a folder of Beatdown files you legally own. The folder may be\n"
       << "the game root or Program_Executable_Files. --viewer browses palettes and sprites.\n"
@@ -26,7 +26,8 @@ void PrintUsage() {
       << "          --map PATH --units on --headless --camera X,Y --screenshot OUT\n"
       << "          --map PATH --units on --headless --overview OUT --overview-scale N\n"
       << "          --map PATH --units on --headless --bench N\n"
-      << "          --data DIR --anim-test OUT --anim-bank N --anim-time MS\n";
+      << "          --data DIR --anim-test OUT --anim-bank N --anim-time MS\n"
+      << "          --map PATH --units on --headless --script FILE --screenshot OUT\n";
 }
 
 bool ParseCamera(const std::string& text, int& x, int& y) {
@@ -184,6 +185,8 @@ int main(int argc, char** argv) {
       }
     } else if (arg == "--bindings") {
       options.bindings_path = need("--bindings");
+    } else if (arg == "--script") {
+      options.script = need("--script");
     } else {
       bd::Log("unknown argument: " + arg);
       PrintUsage();

@@ -146,6 +146,8 @@ void Input::SetCursorEnabled(bool enabled) { cursor_enabled_ = enabled; }
 
 void Input::SetViewport(const ScaleResult& viewport) { viewport_ = viewport; }
 
+void Input::SetScriptPad(const ScriptPad& pad) { script_ = pad; }
+
 void Input::OpenIndex(int index) {
   SDL_GameController* pad = SDL_GameControllerOpen(index);
   if (!pad) {
@@ -176,6 +178,12 @@ void Input::RemoveInstance(SDL_JoystickID id) {
 SDL_GameController* Input::Active() const { return pads_.empty() ? nullptr : pads_.front(); }
 
 float Input::AxisUnit(int axis) const {
+  if (script_.on) {
+    if (axis < 0 || axis >= SDL_CONTROLLER_AXIS_MAX) {
+      return 0.f;
+    }
+    return script_.axis[axis];
+  }
   SDL_GameController* pad = Active();
   if (!pad) {
     return 0.f;
@@ -190,6 +198,12 @@ float Input::AxisUnit(int axis) const {
 bool Input::SourceDown(const Resolved& source) const {
   switch (source.kind) {
     case SourceKind::ControllerButton: {
+      if (script_.on) {
+        if (source.code < 0 || source.code >= SDL_CONTROLLER_BUTTON_MAX) {
+          return false;
+        }
+        return script_.button[source.code];
+      }
       SDL_GameController* pad = Active();
       if (!pad) {
         return false;
@@ -254,7 +268,11 @@ FrameInput Input::EndFrame(float dt) {
   const float right_x = ApplyDeadzone(AxisUnit(camera_axis_x_), bindings_.deadzone);
   const float right_y = ApplyDeadzone(AxisUnit(camera_axis_y_), bindings_.deadzone);
 
-  if (cursor_enabled_) {
+  if (script_.on && script_.cursor_set && cursor_enabled_) {
+    cursor_.x = std::clamp(script_.cursor_x, cursor_.min_x, cursor_.max_x);
+    cursor_.y = std::clamp(script_.cursor_y, cursor_.min_y, cursor_.max_y);
+    cursor_.hold = 0.f;
+  } else if (cursor_enabled_) {
     cursor_.Integrate(left_x, left_y, dt);
   } else {
     cursor_.hold = 0.f;

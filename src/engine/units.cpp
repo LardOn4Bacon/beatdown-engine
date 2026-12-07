@@ -12,7 +12,6 @@ namespace {
 
 constexpr Color kHealthFill{20, 180, 40, 255};
 constexpr Color kHealthBack{40, 16, 16, 255};
-constexpr Color kSelect{244, 208, 63, 255};
 constexpr Color kSheetBg{40, 40, 40, 255};
 
 int FloorDiv(int value, int scale) {
@@ -208,21 +207,24 @@ UnitPlace PlaceUnit(int world_x, int world_y, int tile_z) {
   return place;
 }
 
-int64_t FramesAdvanced(int64_t now, int period) {
+int64_t FramesAdvanced(int64_t now, int period, bool inclusive) {
   if (period < kMinFramePeriodMs) {
     period = kMinFramePeriodMs;
   }
   if (now <= 0) {
     return 0;
   }
+  if (inclusive) {
+    return now / static_cast<int64_t>(period);
+  }
   return (now - 1) / static_cast<int64_t>(period);
 }
 
-int AnimFrame(int start, int64_t now, int period) {
+int AnimFrame(int start, int64_t now, int period, bool inclusive) {
   if (start < 0) {
     start = 0;
   }
-  return static_cast<int>((static_cast<int64_t>(start) + FramesAdvanced(now, period)) % kBankFrames);
+  return static_cast<int>((static_cast<int64_t>(start) + FramesAdvanced(now, period, inclusive)) % kBankFrames);
 }
 
 int PeriodForSlot(const UnitTimingRow& row, int slot) {
@@ -232,15 +234,13 @@ int PeriodForSlot(const UnitTimingRow& row, int slot) {
   } else if (slot == 1) {
     period = row.walk_frame_ms;
   } else if (slot == 2) {
-    // Attack has no period in the table. provisional, decoder guess: walk period.
-    // decoder answer 2026-12-07.
-    period = row.walk_frame_ms;
+    // docs/rules/units.md section 4: one attack frame per think_ms.
+    period = row.think_ms;
   } else if (slot == 3) {
     period = row.run_frame_ms;
   } else if (slot == 4) {
-    // Death advance is not decoded yet. provisional, decoder guess: idle period.
-    // decoder answer 2026-12-07.
-    period = row.idle_frame_ms;
+    // docs/rules/units.md section 4: dying frames advance after 33 ms.
+    period = kDeathFrameMs;
   }
   if (period < kMinFramePeriodMs) {
     period = kMinFramePeriodMs;
@@ -335,11 +335,13 @@ DemoPose DemoPoseAt(const UnitTimingRow& row, int64_t now, int base_dir) {
 UnitTiming PlaceholderTiming() {
   UnitTiming timing;
   for (UnitTimingRow& row : timing.rows) {
+    row.think_ms = kPlaceholderThinkMs;
     row.walk_frame_ms = kPlaceholderWalkFrameMs;
     row.run_frame_ms = kPlaceholderRunFrameMs;
     row.idle_frame_ms = kPlaceholderIdleFrameMs;
     row.walk_step_ms = kPlaceholderWalkStepMs;
     row.run_step_ms = kPlaceholderRunStepMs;
+    row.idle_pause_ms = kPlaceholderIdlePauseMs;
   }
   return timing;
 }
@@ -371,11 +373,13 @@ Result<UnitTiming> ParseUnitTiming(const uint8_t* exe, size_t size) {
       }
     }
     UnitTimingRow& out = timing.rows[static_cast<size_t>(row)];
+    out.think_ms = words[kTimingWordThink];
     out.walk_frame_ms = words[kTimingWordWalkFrame];
     out.run_frame_ms = words[kTimingWordRunFrame];
     out.idle_frame_ms = words[kTimingWordIdleFrame];
     out.walk_step_ms = words[kTimingWordWalkStep];
     out.run_step_ms = words[kTimingWordRunStep];
+    out.idle_pause_ms = words[kTimingWordIdlePause];
   }
   return Result<UnitTiming>::Success(std::move(timing));
 }
@@ -443,6 +447,7 @@ const Frame* UnitLayer::Sprite(int bank, int slot, int dir, int frame, int layer
 
 std::string UnitLayer::Bind(const MissionMap& map, const Tileset& tiles) {
   views_.clear();
+  slot_view_.assign(kMapUnits, -1);
   grid_w_ = map.width;
   grid_h_ = map.height;
   if (grid_w_ < 0) {
@@ -481,6 +486,7 @@ std::string UnitLayer::Bind(const MissionMap& map, const Tileset& tiles) {
       continue;
     }
     View view;
+    view.slot = i;
     view.world_x = unit.x;
     view.world_y = unit.y;
     view.cell_x = cx;
@@ -498,12 +504,64 @@ std::string UnitLayer::Bind(const MissionMap& map, const Tileset& tiles) {
     view.effect_kind = unit.effect_kind;
     view.effect_frame = unit.effect_frame;
     view.bank = bank;
+    slot_view_[static_cast<size_t>(i)] = static_cast<int>(views_.size());
     cells_[static_cast<size_t>(cy * grid_w_ + cx)].push_back(static_cast<int>(views_.size()));
     views_.push_back(view);
   }
   used = static_cast<int>(views_.size());
   on = true;
   return {};
+}
+
+void UnitLayer::ApplyPoses(const std::vector<UnitPose>& poses, const Tileset& tiles, const MissionMap& map) {
+  if (!on || grid_w_ <= 0 || grid_h_ <= 0) {
+    return;
+  }
+  for (const UnitPose& pose : poses) {
+    if (pose.slot < 0 || pose.slot >= static_cast<int>(slot_view_.size())) {
+      continue;
+    }
+    const int view_index = slot_view_[static_cast<size_t>(pose.slot)];
+    if (view_index < 0 || view_index >= static_cast<int>(views_.size())) {
+      continue;
+    }
+    View& view = views_[static_cast<size_t>(view_index)];
+    int world_x = pose.world_x;
+    int world_y = pose.world_y;
+    if (world_x < 0) {
+      world_x = 0;
+    }
+    if (world_y < 0) {
+      world_y = 0;
+    }
+    const int cx = world_x / kUnitSubcell;
+    const int cy = world_y / kUnitSubcell;
+    if (cx != view.cell_x || cy != view.cell_y) {
+      if (view.cell_x >= 0 && view.cell_y >= 0 && view.cell_x < grid_w_ && view.cell_y < grid_h_) {
+        std::vector<int>& old = cells_[static_cast<size_t>(view.cell_y * grid_w_ + view.cell_x)];
+        old.erase(std::remove(old.begin(), old.end(), view_index), old.end());
+      }
+      view.cell_x = cx;
+      view.cell_y = cy;
+      if (cx >= 0 && cy >= 0 && cx < grid_w_ && cy < grid_h_) {
+        cells_[static_cast<size_t>(cy * grid_w_ + cx)].push_back(view_index);
+        if (cx < kMapGrid && cy < kMapGrid && cx < map.width && cy < map.height) {
+          const int id = map.Cell(cx, cy);
+          if (id >= 0 && static_cast<size_t>(id) < tiles.defs.size()) {
+            view.file_z = tiles.defs[static_cast<size_t>(id)].z;
+          }
+        }
+      }
+    }
+    view.world_x = world_x;
+    view.world_y = world_y;
+    view.facing = pose.facing;
+    view.frame = pose.frame;
+    view.live_frame = pose.live_frame;
+    view.state = pose.state;
+    view.running = pose.running;
+    view.selected = pose.selected;
+  }
 }
 
 void UnitLayer::GrowBounds(int& min_x, int& min_y, int& max_x, int& max_y) const {
@@ -559,13 +617,27 @@ std::string UnitLayer::PaintCell(uint8_t* pixels, int dest_w, int dest_h, int or
       pool_frame = pose.overlay_frame;
       blood_index = pose.overlay_frame;
       molotov_index = pose.dir * kBankFrames + pose.overlay_frame;
+    } else if (view.live_frame && view.state < 0x16) {
+      frame = view.frame;
+      if (frame < 0 || frame >= kBankFrames) {
+        frame = 0;
+      }
+    } else if (view.state == 0x18) {
+      // Fading holds the last blood pool and the last dying frame.
+      frame = kBankFrames - 1;
+      pool_frame = kBankFrames - 1;
     } else {
-      const int period = PeriodForSlot(timing_.ForType(view.type), action.lock_corpse ? 4 : slot);
+      int period = PeriodForSlot(timing_.ForType(view.type), action.lock_corpse ? 4 : slot);
+      bool inclusive = false;
+      if (view.state == 0x17) {
+        period = kBleedFrameMs;
+        inclusive = true;
+      }
       if (action.lock_corpse) {
         frame = kBankFrames - 1;
-        pool_frame = AnimFrame(view.frame, time_ms, period);
+        pool_frame = AnimFrame(view.frame, time_ms, period, inclusive);
       } else {
-        frame = AnimFrame(view.frame, time_ms, period);
+        frame = AnimFrame(view.frame, time_ms, period, inclusive);
       }
       // provisional, decoder guess: effect kind 1 is blood.csp, kind 2 is molotov.csp.
       // Kind 3 is not decoded yet. +0x91 is not used.
@@ -633,10 +705,10 @@ std::string UnitLayer::PaintCell(uint8_t* pixels, int dest_w, int dest_h, int or
       const int y = place.top + kSelectY0;
       const int w = kSelectX1 - kSelectX0 + 1;
       const int h = kSelectY1 - kSelectY0 + 1;
-      BlitColor(pixels, dest_w, dest_h, origin_x, origin_y, scale, x, y, w, 1, kSelect);
-      BlitColor(pixels, dest_w, dest_h, origin_x, origin_y, scale, x, y + h - 1, w, 1, kSelect);
-      BlitColor(pixels, dest_w, dest_h, origin_x, origin_y, scale, x, y, 1, h, kSelect);
-      BlitColor(pixels, dest_w, dest_h, origin_x, origin_y, scale, x + w - 1, y, 1, h, kSelect);
+      BlitColor(pixels, dest_w, dest_h, origin_x, origin_y, scale, x, y, w, 1, kSelectColor);
+      BlitColor(pixels, dest_w, dest_h, origin_x, origin_y, scale, x, y + h - 1, w, 1, kSelectColor);
+      BlitColor(pixels, dest_w, dest_h, origin_x, origin_y, scale, x, y, 1, h, kSelectColor);
+      BlitColor(pixels, dest_w, dest_h, origin_x, origin_y, scale, x + w - 1, y, 1, h, kSelectColor);
     }
     if (!bloodspt && view.max_hp > 0) {
       int hp = view.hp;

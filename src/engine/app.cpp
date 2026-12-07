@@ -7,6 +7,7 @@
 #include "engine/pattern.hpp"
 #include "engine/png.hpp"
 #include "engine/scale.hpp"
+#include "engine/script.hpp"
 #include "engine/viewer.hpp"
 
 #include <SDL.h>
@@ -307,6 +308,9 @@ int Run(const Options& options) {
       return 1;
     }
     Log(BenchLine(stats));
+    const PathBenchStats paths = maps.renderer().PathBench(options.bench_frames);
+    Log("path bench units=" + std::to_string(paths.units) + " reached=" + std::to_string(paths.reached) + " " +
+        std::to_string(paths.ms) + "ms");
   }
   const bool batch_only = (options.bench_set || !options.overview.empty() || !options.anim_test.empty()) &&
                            options.screenshot.empty() && options.frames <= 0 && options.headless;
@@ -399,6 +403,27 @@ int Run(const Options& options) {
         std::to_string(desktop.refresh_rate) + "Hz");
   }
 
+  Script script;
+  bool scripted = false;
+  if (!options.script.empty()) {
+    std::ifstream script_in(options.script);
+    if (!script_in) {
+      Log("script file not found: " + options.script);
+      return 1;
+    }
+    std::ostringstream script_text;
+    script_text << script_in.rdbuf();
+    auto parsed = Script::Parse(script_text.str());
+    if (!parsed) {
+      Log(parsed.error);
+      return 1;
+    }
+    script = std::move(parsed.value);
+    scripted = true;
+    Log("script: " + options.script + " events " + std::to_string(script.event_count()) + " end " +
+        std::to_string(script.end_ms()) + "ms");
+  }
+
   Framebuffer fb(options.base_w, options.base_h);
   Input input(bindings, options.base_w, options.base_h);
   Osk osk;
@@ -424,6 +449,13 @@ int Run(const Options& options) {
   if (options.headless && frame_limit <= 0) {
     frame_limit = 1;
   }
+  int64_t script_clock = 0;
+  if (scripted) {
+    const int script_frames = static_cast<int>(script.end_ms() / 16) + 1;
+    if (script_frames > frame_limit) {
+      frame_limit = script_frames;
+    }
+  }
 
   using clock = std::chrono::steady_clock;
   auto previous = clock::now();
@@ -436,7 +468,9 @@ int Run(const Options& options) {
     const auto now = clock::now();
     double dt = std::chrono::duration<double>(now - previous).count();
     previous = now;
-    if (dt > 0.25) {
+    if (scripted) {
+      dt = 0.016;
+    } else if (dt > 0.25) {
       dt = 0.25;
     }
     if (frame > 0 && dt > 0) {
@@ -469,6 +503,10 @@ int Run(const Options& options) {
 
     const bool ui = osk.open || menu.open || viewer.open || maps.listing;
     input.SetCursorEnabled(!ui);
+    if (scripted) {
+      script.AdvanceTo(script_clock);
+      input.SetScriptPad(script.pad());
+    }
     const FrameInput frame_input = input.EndFrame(static_cast<float>(dt));
 
     if (osk.open) {
@@ -566,6 +604,56 @@ int Run(const Options& options) {
     } else if (maps.active) {
       maps.Scroll(frame_input.camera_dx, frame_input.camera_dy, frame_input.cursor_x, frame_input.cursor_y,
                   options.base_w, options.base_h, static_cast<float>(dt), bindings.camera_speed);
+      const int cam_x = static_cast<int>(std::floor(maps.cam_x));
+      const int cam_y = static_cast<int>(std::floor(maps.cam_y));
+      const int world_x = cam_x + static_cast<int>(std::lround(frame_input.cursor_x));
+      const int world_y = cam_y + static_cast<int>(std::lround(frame_input.cursor_y));
+      if (frame_input.Pressed(Action::Confirm)) {
+        dragging = true;
+        boxing = false;
+        anchor_x = world_x;
+        anchor_y = world_y;
+      }
+      if (dragging && frame_input.Down(Action::Confirm)) {
+        const int cx = static_cast<int>(std::lround(frame_input.cursor_x));
+        const int cy = static_cast<int>(std::lround(frame_input.cursor_y));
+        const int sx = anchor_x - cam_x;
+        const int sy = anchor_y - cam_y;
+        if (std::abs(cx - sx) + std::abs(cy - sy) > 4) {
+          boxing = true;
+        }
+      }
+      if (frame_input.Released(Action::Confirm)) {
+        if (boxing) {
+          maps.PlayBox(anchor_x, anchor_y, world_x, world_y, frame_input.Down(Action::AddSelect));
+        } else {
+          maps.PlayClick(world_x, world_y, frame_input.Down(Action::AddSelect));
+        }
+        dragging = false;
+        boxing = false;
+      }
+      if (frame_input.Pressed(Action::Command1)) {
+        const bool queued = frame_input.Down(Action::Queue);
+        if (maps.PlayOrderAt(world_x, world_y, queued, map_time_ms)) {
+          Log(std::string(queued ? "queue move" : "move"));
+        }
+      }
+      if (frame_input.Pressed(Action::Command2)) {
+        maps.PlayStop();
+        Log("stop");
+      }
+      if (frame_input.Pressed(Action::CyclePrev)) {
+        maps.PlayCycle(-1, options.base_w, options.base_h);
+      }
+      if (frame_input.Pressed(Action::CycleNext)) {
+        maps.PlayCycle(1, options.base_w, options.base_h);
+      }
+      if (frame_input.Pressed(Action::GroupPrev)) {
+        maps.PlayGroup(0, frame_input.Down(Action::AddSelect));
+      }
+      if (frame_input.Pressed(Action::GroupNext)) {
+        maps.PlayGroup(1, frame_input.Down(Action::AddSelect));
+      }
       if (frame_input.Pressed(Action::Osk)) {
         maps.debug = !maps.debug;
       }
@@ -574,7 +662,13 @@ int Run(const Options& options) {
         menu.index = 0;
       }
       if (frame_input.Pressed(Action::Cancel)) {
-        maps.Close();
+        if (dragging || boxing || maps.SelectedCount() > 0) {
+          dragging = false;
+          boxing = false;
+          maps.PlayDeselect();
+        } else {
+          maps.Close();
+        }
       }
     } else {
       nav_hold = 0.f;
@@ -629,6 +723,10 @@ int Run(const Options& options) {
       }
     }
 
+    if (maps.active) {
+      maps.PlayTick(static_cast<int64_t>(std::llround(dt * 1000.0)));
+    }
+
     FrameView view;
     view.fps = fps;
     view.frame_ms = frame_ms;
@@ -649,8 +747,18 @@ int Run(const Options& options) {
     view.osk = &osk;
     if (maps.active && !(view.osk && view.osk->open) && !viewer.open) {
       const auto paint_start = clock::now();
-      const std::string draw_error =
-          maps.Draw(fb, fps, render_ms, view.cursor_x, view.cursor_y, map_time_ms, !options.headless);
+      int box_x0 = anchor_x;
+      int box_y0 = anchor_y;
+      int box_x1 = view.cursor_x;
+      int box_y1 = view.cursor_y;
+      if (boxing) {
+        const int cam_x = static_cast<int>(std::floor(maps.cam_x));
+        const int cam_y = static_cast<int>(std::floor(maps.cam_y));
+        box_x0 = anchor_x - cam_x;
+        box_y0 = anchor_y - cam_y;
+      }
+      const std::string draw_error = maps.Draw(fb, fps, render_ms, view.cursor_x, view.cursor_y, map_time_ms,
+                                               !options.headless, boxing, box_x0, box_y0, box_x1, box_y1);
       render_ms = std::chrono::duration<double, std::milli>(clock::now() - paint_start).count();
       if (!draw_error.empty()) {
         Log(draw_error);
@@ -680,7 +788,10 @@ int Run(const Options& options) {
       }
     }
     if (!options.anim_time_set) {
-      map_time_ms += static_cast<int64_t>(dt * 1000.0);
+      map_time_ms += static_cast<int64_t>(std::llround(dt * 1000.0));
+    }
+    if (scripted) {
+      script_clock += 16;
     }
 
     SDL_UpdateTexture(texture, nullptr, fb.pixels(), fb.pitch());

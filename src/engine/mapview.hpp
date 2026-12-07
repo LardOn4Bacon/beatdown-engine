@@ -6,6 +6,7 @@
 #include "engine/palette.hpp"
 #include "engine/result.hpp"
 #include "engine/rle.hpp"
+#include "engine/play.hpp"
 #include "engine/units.hpp"
 
 #include <cstdint>
@@ -61,7 +62,11 @@ class MapRenderer {
   int unit_count() const { return units_.used; }
   const std::string& unit_timing() const { return units_.timing_note; }
   const MissionMap& map() const { return map_; }
+  const Tileset& tiles() const { return tiles_; }
   const MapBounds& bounds() const { return bounds_; }
+  UnitTiming PlayTiming() const;
+  void ApplyPoses(const std::vector<UnitPose>& poses);
+  PathBenchStats PathBench(int units) const;
 
   // docs/formats/map.md: scroll origin x = H*32, y = -(H*24), as the view's top-left.
   MapCamera SpecCamera() const;
@@ -121,7 +126,18 @@ struct MapSession {
   void Close();
   void Scroll(float dx, float dy, float cursor_x, float cursor_y, int view_w, int view_h, float dt, float speed);
   std::string Draw(Framebuffer& fb, double fps, double render_ms, int cursor_x, int cursor_y, int64_t time_ms,
-                   bool chrome) const;
+                   bool chrome, bool box = false, int box_x0 = 0, int box_y0 = 0, int box_x1 = 0, int box_y1 = 0) const;
+
+  void PlayClick(int world_x, int world_y, bool add);
+  void PlayBox(int x0, int y0, int x1, int y1, bool add);
+  void PlayDeselect();
+  bool PlayOrderAt(int world_x, int world_y, bool queue, int64_t time_ms);
+  void PlayStop();
+  int PlayCycle(int dir, int view_w, int view_h);
+  void PlayGroup(int which, bool assign);
+  void PlayTick(int64_t dt_ms);
+  int SelectedCount() const { return play_.selected_count(); }
+  const Playfield& play() const { return play_; }
 
   const MapRenderer& renderer() const { return renderer_; }
 
@@ -129,6 +145,7 @@ struct MapSession {
   void PlaceCamera(int view_w, int view_h, bool camera_set, MapCamera camera);
 
   MapRenderer renderer_;
+  Playfield play_;
 };
 
 std::string LoadMapFiles(MapRenderer& renderer, const std::string& map_path, const std::string& data_root,
