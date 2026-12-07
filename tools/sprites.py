@@ -38,6 +38,15 @@ from palette import load_game_palette
 SLOTS, DIRS, FRAMES, LAYERS = 6, 8, 8, 2
 DEFAULT_BANK_HEIGHT = 90
 
+# Frame sizes are constants in the exe, not stored in the files.
+# alforno.23, blood.csp, bloodspt.csp: 84x90 (0x41f640). molotov.csp: 32x35 (0x40b820).
+CSP_SIZES = {"blood": (84, 90), "bloodspt": (84, 90), "molotov": (32, 35)}
+
+# Action slot names (state -> slot map at 0x41f0f0; draw at 0x41f2b0).
+SLOT_NAMES = ("idle", "walk", "attack", "walk_alt", "death", "death_composite")
+# Direction index -> screen direction (0x41ece0 mapping, checked against the art).
+DIR_NAMES = ("down_right", "down", "down_left", "left", "up_left", "up", "up_right", "right")
+
 
 def split_records(blob, start=0):
     recs, p = [], start
@@ -134,8 +143,11 @@ def load_csp(path):
     data = open(path, "rb").read()
     hdr = struct.unpack_from("<H", data, 0)[0]
     recs = split_records(data, 2)
-    nonempty = next(b for b in recs if b)
-    h, w = guess_height(nonempty)
+    known = CSP_SIZES.get(os.path.splitext(os.path.basename(path))[0].lower())
+    if known:
+        w, h = known
+    else:
+        h, w = guess_height(next(b for b in recs if b))
     return hdr, [decode(b, h, w) if b else None for b in recs]
 
 

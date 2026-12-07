@@ -8,9 +8,9 @@ There is no standalone `.pal` / `.act` / `.col` file. The game palette bytes do 
 
 The game palette is the colour table of 8-bit BMP files stored inside `BEATDOWN.DAT` (container layout: see [sprite-container.md](sprite-container.md)).
 
-The exe has one BMP reader (`0x410020`). It takes a palette flag. When the flag is set it builds a DirectDraw palette from the BMP's colour table and attaches it to the primary surface. So "the palette" is whatever the last BMP loaded with that flag carried.
+The exe has one BMP reader (`0x410020`). It takes a palette flag (4th argument). When the flag is set it builds a DirectDraw palette from the BMP's colour table and attaches it to the primary surface. **When the flag is 0 the BMP's own colour table is ignored** and its pixels are shown with whatever palette is active. So "the palette" is whatever the last BMP loaded with that flag carried. Callers that pass the flag include `0x4029e4`, `0x407550`, `0x409a40`, `0x410d90`, `0x413bf0`.
 
-Seven distinct colour tables exist in `BEATDOWN.DAT`:
+Seven distinct colour tables exist among the 39 BMPs in `BEATDOWN.DAT` (the 27 WAV entries have none):
 
 | md5 prefix of the 1024-byte table | entries | role |
 |---|---|---|
@@ -29,6 +29,26 @@ Entries 20 and 23 are loaded with the palette flag by `0x413bf0` and `0x410d90`.
 ```
 palette.py BEATDOWN.DAT [out.png]
 ```
+
+## Which palette goes with which file
+
+| data | palette | confidence |
+|---|---|---|
+| `BEATDOWN.DAT` BMPs 4, 10-15, 19, 20, 23, 49-53 | the game palette `64ea3579` (they carry it) | high |
+| `BEATDOWN.DAT` BMPs 0-3, 5-9, 21, 54-57, 59, 60, 63 | own table `e45be7b3` (front-end / Windows-style) | high that the tables differ; whether each is installed or drawn under another palette depends on the flag, see above |
+| `BEATDOWN.DAT` BMPs 16, 17, 61 / 18 / 62 / 64 / 65 | their own tables (`0b924de9`, `1c92e65a`, `42ea5849`, `9fc71904`, `4fa0dc99`): full-screen art, loading screen, intro-like screens | high for the tables |
+| `res/alforno.23` sprites | no palette inside; the game palette | high |
+| `res/*.csp` | no palette inside; the game palette | high (blood reds come out right) |
+| `maps/*.cti` | no palette inside; the game palette (same for chicago, la and ny) | high: composed tiles from all three render with natural colours; closes the earlier open question |
+| `gamelt.lut`, `gametr.lut` | built against the game palette | high for gamelt, see below |
+
+Every sprite/tile frame stores raw palette indices and nothing else, so one 256-entry table colours all of them. Index 0 is black but is **not** the transparent colour in RLE frames: transparency is carried by the skip codes, not an index.
+
+## BMP pixel data (reader `0x410020`)
+
+- Pixels start right after the 1024-byte colour table. The reader reads the 14-byte file header, the 40-byte info header and the colour table, then `stride * height` pixel bytes. **It never reads `bfOffBits`.** In all 39 BMPs `bfOffBits` is 1078 (= 14 + 40 + 1024), so using `bfOffBits` or the end of the colour table gives the same offset in his files.
+- All are 8 bpp, uncompressed, `biSize` 40, positive height (bottom-up rows). `stride = (width + 3) & ~3`; 18 of the 39 have a width that is not a multiple of 4, so row padding matters.
+- 12 BMPs (entries 0, 3, 5, 7, 8, 10, 11, 21, 23, 59, 62, 63) have 2 extra bytes after the pixels. The reader ignores them.
 
 ## Byte layout (standard Windows BMP colour table)
 
@@ -65,4 +85,4 @@ The table starts at file offset `14 + biSize` (= 54 for every BMP here). It hold
 ## Open questions
 
 - The exact blend formula of `gametr.lut` (see above).
-- Whether any mission or city swaps to a different palette. All three `.cti` tilesets still need checking against this one. A good tile render with it would confirm.
+- Whether any mission or city swaps to a different palette. The three `.cti` tilesets all look right with the game palette and all in-game BMP entries share one table, so the answer is almost certainly no.
