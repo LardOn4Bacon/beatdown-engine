@@ -79,7 +79,7 @@ mkdir -p "$src"
 cp -a /src/. "$src/"
 cd "$src"
 
-sdl_cmake=$(find /usr/local -name sdl2-config.cmake -printf '%h\n' -quit)
+sdl_cmake=$(find /usr/local \( -name SDL2Config.cmake -o -name sdl2-config.cmake \) -printf '%h\n' -quit)
 if [ -z "$sdl_cmake" ]; then
   echo "SDL2 CMake package was not installed under /usr/local" >&2
   exit 1
