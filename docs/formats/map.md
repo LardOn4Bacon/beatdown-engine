@@ -1,7 +1,8 @@
 # Beatdown mission map `.map`
 
-Status: grid, tileset link, text and placement decoded, high confidence. The
-object/unit block and two 1 KiB tables are only partly understood.
+Status: grid, tileset link, text and placement decoded, high confidence. Units,
+the two building tables and the mission settings are in
+[map-objects.md](map-objects.md).
 Decoder: `tools/mapfile.py` (needs `tools/cti.py`).
 
 ```
@@ -21,13 +22,13 @@ Read strictly in this order. Any short read fails the load.
 | 2 | u16 | W, the used width in cells | `0x472cc8` |
 | 3 | u16 | H, the used height in cells | `0x478898` |
 | 4 | 200 x 200 x u16 | cell grid, row-major: index = `y*200 + x`. Value = tile definition index in the city `.cti` | `0x45d440` |
-| 5 | 64 x 16 | block **R**: building rectangles, 4 x i32 (`x0`, `y0`, `x1`, `y1`) in cells, inclusive. An all-zero entry ends the list (0-50 used per map). Used to hide roofs (flag `0x04`) while a unit is inside | `0x472d08` |
-| 6 | 64 x 16 | block **S**: 16-byte entries. The loader counts leading entries whose first i32 is > 0. Meaning not traced (**guess:** spawn or trigger zones) | `0x4533f8` |
-| 7 | 216 x 164 | object/unit records (0x8a60 bytes). The engine overwrites two fields of each record at load (a timestamp at +0x3c and `0xdc` at +0xa1) | `0x49e920` |
+| 5 | 64 x 16 | block **R**: roof rectangles, 4 x i32 (`x0`, `y0`, `x1`, `y1`) in cells, inclusive. An all-zero entry ends the list (0-50 used per map). Used to hide roofs (flag `0x04`) while a unit is inside. See [map-objects.md](map-objects.md) | `0x472d08` |
+| 6 | 0x400 | block **S**: up to 60 room rectangles plus one kind byte each at `0x3c0`. The loader counts leading entries whose first i32 is > 0. See [map-objects.md](map-objects.md) | `0x4533f8` |
+| 7 | 216 x 164 | unit records (0x8a60 bytes), see [map-objects.md](map-objects.md). The engine overwrites two fields of each record at load (a timestamp at +0x3c and `0xdc` at +0xa1) | `0x49e920` |
 | 8 | char[12] | tileset name, NUL padded: `LA.til`, `Chicago.til`, `NY.til` | `0x4788a0` |
 | 9 | u8 n, n bytes | mission title | heap |
 | 10 | u16 n, n bytes | briefing text, CRLF lines | heap |
-| 11 | 52 bytes | mission settings. Byte 0x20 != 0 = night map: load the `.lmp` | `0x472cd0` |
+| 11 | 52 bytes | mission settings: win conditions, night flag (byte 0x20 != 0: load the `.lmp`), CD track. See [map-objects.md](map-objects.md) | `0x472cd0` |
 
 Some maps have 2-55 extra bytes after block 11. The loader never reads them.
 One map's extra bytes hold a fragment of briefing text, so they are leftover
@@ -87,10 +88,5 @@ Proof images stay out of the repo.
 
 ## Open questions
 
-1. The 164-byte object/unit records (block 7). Field +0x02 of the per-cell
-   index grids at `0x4c00d8` / `0x4a7498` points into them. They need their own
-   pass. That is the next format to crack for unit spawns.
-2. Block S meaning.
-3. The 52-byte settings block beyond byte 0x20 (bytes 0, 3, 4, 5 are 0/1 flags,
-   and one map has `0x8d` at byte 7). **Guess:** allowed gangs / unit types /
-   starting cash. The mission setup code would confirm it.
+Units, block S and the settings block are decoded in
+[map-objects.md](map-objects.md), which keeps its own open questions.
