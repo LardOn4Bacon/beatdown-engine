@@ -11,6 +11,7 @@ cmake --build build -j"$(nproc)"
 ctest --test-dir build --output-on-failure
 ./build/beatdown --windowed
 ./build/beatdown --headless --frames 2 --screenshot /tmp/beatdown.png --base 640x480
+./build/beatdown --viewer --windowed --data /path/to/Beatdown
 ```
 
 `--base` is `640x480` (default) or `800x600`. Fullscreen desktop is the default. `--windowed` opens a 2x window. The frame is drawn at the base resolution and integer-scaled with nearest filtering, centered, with black bars. On a 1920x1080 display, 640x480 is 2x (1280x960).
@@ -51,8 +52,18 @@ Rear buttons: [DEVICE.md](DEVICE.md).
 ```text
 beatdown [--data DIR] [--windowed] [--headless] [--frames N]
          [--screenshot FILE] [--base 640x480|800x600] [--bindings FILE]
+         [--viewer] [--sprite PATH] [--frame N] [--sheet FILE]
 ```
 
-`--data` checks that the directory exists and logs the file names. It does not open or parse the files. `--headless` uses SDL's dummy video driver. `--frames` exits after N frames (headless defaults to 1). `--screenshot` writes the logical frame, not the scaled window, as a PNG.
+`--data` accepts the game root or the installer folder `Program_Executable_Files`. Names are matched without case. `--headless` uses SDL's dummy video driver. `--frames` exits after N frames (headless defaults to 1). `--screenshot` writes the logical frame, not the scaled window, as a PNG.
+
+`--viewer` opens the palette and sprite browser (also the VIEWER item on the placeholder menu). D-pad up and down change sprite, left and right change frame, shoulders change file, A plays and pauses, X and Y change palette, B goes back. A rear paddle, or Shift, skips 10 entries. The same actions are on the keyboard via `config/bindings.cfg` (arrows, brackets, Enter, Q, E, Backspace, Shift).
+
+```text
+beatdown --viewer --headless --data DIR --sprite res/sample.csp --frame 0 --screenshot out.png
+beatdown --viewer --headless --data DIR --sprite res/sample.csp --frames 4 --sheet out.png
+```
+
+`--frame` is the file-order frame index. `--frames` with `--sheet` is how many of those frames to put in the grid (0 means every frame). Sprites are drawn integer-scaled with nearest filtering inside the 640x480 view. The record has no hotspot, so none is drawn.
 
 Bindings live in `config/bindings.cfg`.

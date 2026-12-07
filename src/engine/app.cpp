@@ -6,6 +6,7 @@
 #include "engine/pattern.hpp"
 #include "engine/png.hpp"
 #include "engine/scale.hpp"
+#include "engine/viewer.hpp"
 
 #include <SDL.h>
 
@@ -115,6 +116,40 @@ void Navigate(Osk& osk, float axis_x, float axis_y, const FrameInput& input, flo
   }
 }
 
+struct HoldAxis {
+  int dir = 0;
+  float held = 0.f;
+
+  bool Fire(int next, float dt) {
+    if (next == 0) {
+      dir = 0;
+      held = 0.f;
+      return false;
+    }
+    if (next != dir) {
+      dir = next;
+      held = 0.f;
+      return true;
+    }
+    held += dt;
+    if (held >= 0.18f) {
+      held = 0.f;
+      return true;
+    }
+    return false;
+  }
+};
+
+int AxisDir(bool negative, bool positive) {
+  if (positive) {
+    return 1;
+  }
+  if (negative) {
+    return -1;
+  }
+  return 0;
+}
+
 struct SdlSession {
   bool ok = false;
   ~SdlSession() {
@@ -127,16 +162,70 @@ struct SdlSession {
 } // namespace
 
 int Run(const Options& options) {
+  std::string payload;
   if (!options.data_dir.empty()) {
-    const DataDirList listing = ListDataDir(options.data_dir);
+    const DataRoot root = ResolveDataRoot(options.data_dir);
+    if (!root.error.empty()) {
+      Log(root.error);
+      return 1;
+    }
+    payload = root.path;
+    if (payload != options.data_dir) {
+      Log("payload: " + payload);
+    }
+    const DataDirList listing = ListDataDir(payload);
     if (!listing.error.empty()) {
       Log(listing.error);
       return 1;
     }
-    Log("data: " + options.data_dir + " (" + std::to_string(listing.files.size()) +
-        " files, names only, not parsed)");
+    Log("data: " + payload + " (" + std::to_string(listing.files.size()) + " files)");
     for (const std::string& file : listing.files) {
       Log("  " + file);
+    }
+  }
+
+  Viewer viewer;
+  bool viewer_loaded = false;
+  auto load_viewer = [&]() -> bool {
+    if (viewer_loaded) {
+      return true;
+    }
+    if (!payload.empty()) {
+      const std::string data_error = viewer.SetData(payload);
+      if (!data_error.empty()) {
+        Log(data_error);
+        return false;
+      }
+      for (const std::string& note : viewer.notes()) {
+        Log("palette: " + note);
+      }
+    }
+    viewer_loaded = true;
+    return true;
+  };
+  if (options.viewer) {
+    if (!load_viewer()) {
+      return 1;
+    }
+    const std::string select_error =
+        viewer.Select(options.sprite, options.frame_index, options.frame_set, options.headless);
+    if (!select_error.empty()) {
+      Log(select_error);
+      return 1;
+    }
+    viewer.open = true;
+    Log("viewer: d-pad frame and sprite, shoulders file, A play, X/Y palette, B back, paddle or shift skips 10");
+  }
+
+  int code = 0;
+  if (options.viewer && !options.sheet.empty()) {
+    const Result<RgbaImage> sheet = viewer.RenderSheet(options.frames);
+    if (!sheet || !WritePng(options.sheet, sheet.value.width, sheet.value.height, sheet.value.pixels.data())) {
+      Log("sheet failed: " + (sheet ? options.sheet : sheet.error));
+      code = 1;
+    } else {
+      Log("sheet: " + options.sheet + " " + std::to_string(sheet.value.width) + "x" +
+          std::to_string(sheet.value.height));
     }
   }
 
@@ -238,6 +327,9 @@ int Run(const Options& options) {
   float nav_hold = 0.f;
   int nav_dx = 0;
   int nav_dy = 0;
+  HoldAxis file_axis;
+  HoldAxis sprite_axis;
+  HoldAxis frame_axis;
   bool logged_scale = false;
 
   int frame_limit = options.frames;
@@ -287,7 +379,7 @@ int Run(const Options& options) {
     }
     input.SetViewport(scale);
 
-    const bool ui = osk.open || menu.open;
+    const bool ui = osk.open || menu.open || viewer.open;
     input.SetCursorEnabled(!ui);
     const FrameInput frame_input = input.EndFrame(static_cast<float>(dt));
 
@@ -314,7 +406,7 @@ int Run(const Options& options) {
         nav_hold = 0.f;
         nav_dy = 0;
       } else if (dir != nav_dy || nav_hold >= 0.18f) {
-        menu.index = (menu.index + dir + 2) % 2;
+        menu.index = (menu.index + dir + kMenuCount) % kMenuCount;
         nav_dy = dir;
         nav_hold = 0.f;
       } else {
@@ -322,12 +414,45 @@ int Run(const Options& options) {
       }
       if (frame_input.Pressed(Action::Confirm)) {
         if (menu.index == 1) {
+          if (load_viewer()) {
+            viewer.open = true;
+          }
+        } else if (menu.index == 2) {
           osk.open = true;
         }
         menu.open = false;
       }
       if (frame_input.Pressed(Action::Cancel) || frame_input.Pressed(Action::Menu)) {
         menu.open = false;
+      }
+    } else if (viewer.open) {
+      ViewerInput viewer_input;
+      viewer_input.dt = static_cast<float>(dt);
+      viewer_input.fast = frame_input.Down(Action::AddSelect) || frame_input.Down(Action::Queue);
+      viewer_input.file_dir = file_axis.Fire(
+          AxisDir(frame_input.Down(Action::CyclePrev), frame_input.Down(Action::CycleNext)),
+          static_cast<float>(dt));
+      viewer_input.sprite_dir = sprite_axis.Fire(
+          AxisDir(frame_input.Down(Action::CameraUp) || frame_input.left_y < -0.5f,
+                  frame_input.Down(Action::CameraDown) || frame_input.left_y > 0.5f),
+          static_cast<float>(dt));
+      viewer_input.frame_dir = frame_axis.Fire(
+          AxisDir(frame_input.Down(Action::CameraLeft) || frame_input.left_x < -0.5f,
+                  frame_input.Down(Action::CameraRight) || frame_input.left_x > 0.5f),
+          static_cast<float>(dt));
+      if (frame_input.Pressed(Action::Command2)) {
+        viewer_input.palette_dir = 1;
+      } else if (frame_input.Pressed(Action::Command1)) {
+        viewer_input.palette_dir = -1;
+      }
+      viewer_input.toggle_play = frame_input.Pressed(Action::Confirm);
+      viewer.Handle(viewer_input);
+      if (frame_input.Pressed(Action::Cancel)) {
+        viewer.open = false;
+      }
+      if (frame_input.Pressed(Action::Menu)) {
+        menu.open = true;
+        menu.index = 0;
       }
     } else {
       nav_hold = 0.f;
@@ -400,7 +525,14 @@ int Run(const Options& options) {
     view.command2 = frame_input.Pressed(Action::Command2);
     view.menu = menu;
     view.osk = &osk;
-    DrawFrame(fb, view);
+    if (viewer.open && !(view.osk && view.osk->open)) {
+      viewer.Draw(fb);
+      if (menu.open) {
+        DrawMenu(fb, menu);
+      }
+    } else {
+      DrawFrame(fb, view);
+    }
 
     SDL_UpdateTexture(texture, nullptr, fb.pixels(), fb.pitch());
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
@@ -415,7 +547,6 @@ int Run(const Options& options) {
     }
   }
 
-  int code = 0;
   if (!options.screenshot.empty()) {
     if (!WritePng(options.screenshot, fb.width(), fb.height(), fb.pixels())) {
       Log("screenshot failed: " + options.screenshot);

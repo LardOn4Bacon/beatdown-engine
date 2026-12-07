@@ -67,3 +67,13 @@ compile_commands.json
 *.7z
 *.exe
 *.dll
+
+# Beatdown formats named in docs/formats. Never commit these.
+*.map
+*.cti
+*.lmp
+*.lut
+*.csp
+*.cpg
+*.23
+*.til

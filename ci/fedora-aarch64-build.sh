@@ -90,7 +90,10 @@ cmake -S . -B build \
   -DSDL2_DIR="$sdl_cmake"
 cmake --build build -j"$(nproc)"
 ctest --test-dir build --output-on-failure
-./build/beatdown --headless --frames 1 --screenshot /tmp/beatdown-shot.png --data "$src/tests/fixtures/sample"
+./build/gen_fixtures /tmp/ci-fixtures
+./build/beatdown --viewer --headless --base 640x480 \
+  --data /tmp/ci-fixtures --sprite res/sample.csp --frame 0 \
+  --screenshot /tmp/beatdown-shot.png
 file /tmp/beatdown-shot.png | grep -q 'PNG image'
 od -An -t x1 -N 8 /tmp/beatdown-shot.png | grep -q '89 50 4e 47'
 
@@ -107,6 +110,7 @@ cp build/beatdown "$stage/beatdown"
 cp config/bindings.cfg "$stage/bindings.cfg"
 cp launch-beatdown.sh "$stage/launch-beatdown.sh"
 cp packaging/beatdown.desktop "$stage/beatdown.desktop"
+cp beatdown.conf.example "$stage/beatdown.conf.example"
 cp docs/DEVICE.md "$stage/DEVICE.md"
 chmod +x "$stage/beatdown" "$stage/launch-beatdown.sh"
 file "$stage/beatdown" | grep -q 'ARM aarch64'

@@ -11,9 +11,12 @@ void PrintUsage() {
   std::cerr
       << "Usage: beatdown [--data DIR] [--windowed] [--headless] [--frames N]\n"
       << "                [--screenshot FILE] [--base 640x480|800x600] [--bindings FILE]\n"
+      << "                [--viewer] [--sprite PATH] [--frame N] [--sheet FILE]\n"
       << "\n"
-      << "Point --data at a folder of Beatdown files you legally own. The engine\n"
-      << "lists names only. It does not parse formats.\n";
+      << "Point --data at a folder of Beatdown files you legally own. The folder may be\n"
+      << "the game root or Program_Executable_Files. --viewer browses palettes and sprites.\n"
+      << "Headless: --viewer --headless --data DIR --sprite PATH --frame N --screenshot OUT\n"
+      << "          --viewer --headless --data DIR --sprite PATH --frames N --sheet OUT\n";
 }
 
 bool ParseBase(const std::string& text, int& width, int& height) {
@@ -63,8 +66,24 @@ int main(int argc, char** argv) {
         return 2;
       }
       options.frames = static_cast<int>(parsed);
-    } else if (arg == "--screenshot") {
+    } else     if (arg == "--screenshot") {
       options.screenshot = need("--screenshot");
+    } else if (arg == "--sheet") {
+      options.sheet = need("--sheet");
+    } else if (arg == "--sprite") {
+      options.sprite = need("--sprite");
+    } else if (arg == "--frame") {
+      const std::string value = need("--frame");
+      char* end = nullptr;
+      const long parsed = std::strtol(value.c_str(), &end, 10);
+      if (end == value.c_str() || *end != '\0' || parsed < 0) {
+        bd::Log("--frame needs a non-negative integer");
+        return 2;
+      }
+      options.frame_index = static_cast<int>(parsed);
+      options.frame_set = true;
+    } else if (arg == "--viewer") {
+      options.viewer = true;
     } else if (arg == "--base") {
       if (!ParseBase(need("--base"), options.base_w, options.base_h)) {
         bd::Log("--base must be 640x480 or 800x600");
@@ -80,6 +99,11 @@ int main(int argc, char** argv) {
   }
   if (options.headless && options.windowed) {
     bd::Log("headless ignores --windowed");
+  }
+  if ((!options.sprite.empty() || !options.sheet.empty() || options.frame_set) && !options.viewer) {
+    bd::Log("--sprite, --sheet, and --frame require --viewer");
+    PrintUsage();
+    return 2;
   }
   return bd::Run(options);
 }

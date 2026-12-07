@@ -39,6 +39,11 @@ add_library(beatdown_engine STATIC
   src/engine/datadir.cpp
   src/engine/png.cpp
   src/engine/input.cpp
+  src/engine/container.cpp
+  src/engine/palette.cpp
+  src/engine/rle.cpp
+  src/engine/sprites.cpp
+  src/engine/viewer.cpp
   src/engine/app.cpp
 )
 
@@ -56,7 +61,11 @@ target_link_libraries(beatdown PRIVATE beatdown_engine)
 
 enable_testing()
 
-add_executable(beatdown_tests tests/test_engine.cpp)
+add_executable(gen_fixtures tests/gen_fixtures.cpp)
+target_include_directories(gen_fixtures PRIVATE ${CMAKE_SOURCE_DIR}/tests)
+
+add_executable(beatdown_tests tests/test_engine.cpp tests/test_formats.cpp)
+target_include_directories(beatdown_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
 target_link_libraries(beatdown_tests PRIVATE beatdown_engine)
 target_compile_definitions(beatdown_tests PRIVATE
   BD_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/sample"
@@ -64,6 +73,30 @@ target_compile_definitions(beatdown_tests PRIVATE
 )
 
 add_test(NAME engine COMMAND beatdown_tests)
+add_test(NAME gen_fixtures COMMAND gen_fixtures ${CMAKE_CURRENT_BINARY_DIR}/fixtures)
+add_test(NAME viewer_headless
+  COMMAND beatdown
+    --viewer
+    --headless
+    --base 640x480
+    --data ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    --sprite res/sample.csp
+    --frame 0
+    --screenshot ${CMAKE_CURRENT_BINARY_DIR}/viewer-shot.png
+)
+add_test(NAME viewer_sheet
+  COMMAND beatdown
+    --viewer
+    --headless
+    --data ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    --sprite res/sample.csp
+    --frames 4
+    --sheet ${CMAKE_CURRENT_BINARY_DIR}/viewer-sheet.png
+)
+set_tests_properties(viewer_headless viewer_sheet PROPERTIES
+  DEPENDS gen_fixtures
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+)
 add_test(NAME cli_headless
   COMMAND beatdown
     --headless

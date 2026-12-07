@@ -46,7 +46,11 @@ struct FrameView {
   const Osk* osk = nullptr;
 };
 
+inline constexpr int kMenuCount = 3;
+
 PatternLayout LayoutFor(int width, int height);
 void DrawFrame(Framebuffer& fb, const FrameView& view);
+void DrawMenu(Framebuffer& fb, const MenuView& menu);
+void DrawOsk(Framebuffer& fb, const Osk& osk);
 
 } // namespace bd

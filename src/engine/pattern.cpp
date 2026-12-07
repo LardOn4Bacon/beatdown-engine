@@ -33,7 +33,7 @@ void DrawCrosshair(Framebuffer& fb, int x, int y) {
   fb.FillRect(x, y - 4, 1, 9, kInk);
 }
 
-void DrawOsk(Framebuffer& fb, const Osk& osk) {
+void DrawOskInternal(Framebuffer& fb, const Osk& osk) {
   const int panel_top = fb.height() / 2;
   const int panel_bottom = fb.height() - kCaptionH;
   fb.FillRect(0, panel_top, fb.width(), panel_bottom - panel_top, kPanel);
@@ -68,19 +68,22 @@ void DrawOsk(Framebuffer& fb, const Osk& osk) {
   }
 }
 
-void DrawMenu(Framebuffer& fb, const MenuView& menu) {
-  constexpr int pw = 220;
-  constexpr int ph = 88;
-  const int x = (fb.width() - pw) / 2;
+void DrawMenuInternal(Framebuffer& fb, const MenuView& menu) {
+  constexpr int kMenuW = 220;
+  constexpr int kMenuTop = 36;
+  constexpr int kMenuItemH = 22;
+  constexpr int kMenuBottom = 10;
+  constexpr int ph = kMenuTop + kMenuCount * kMenuItemH + kMenuBottom;
+  const int x = (fb.width() - kMenuW) / 2;
   const int y = (fb.height() - ph) / 2;
-  fb.FillRect(x, y, pw, ph, kPanel);
-  fb.StrokeRect(x, y, pw, ph, kFocus, 2);
+  fb.FillRect(x, y, kMenuW, ph, kPanel);
+  fb.StrokeRect(x, y, kMenuW, ph, kFocus, 2);
   DrawText(fb, x + 16, y + 10, "MENU", kInk, 2);
-  const char* items[] = {"RESUME", "KEYBOARD"};
-  for (int i = 0; i < 2; ++i) {
-    const int iy = y + 36 + i * 22;
+  const char* items[] = {"RESUME", "VIEWER", "KEYBOARD"};
+  for (int i = 0; i < kMenuCount; ++i) {
+    const int iy = y + kMenuTop + i * kMenuItemH;
     if (i == menu.index) {
-      fb.FillRect(x + 10, iy - 2, pw - 20, 18, kFocus);
+      fb.FillRect(x + 10, iy - 2, kMenuW - 20, 18, kFocus);
       DrawText(fb, x + 16, iy, items[i], Color{20, 16, 8, 255}, 2);
     } else {
       DrawText(fb, x + 16, iy, items[i], kInk, 2);
@@ -150,12 +153,16 @@ void DrawFrame(Framebuffer& fb, const FrameView& view) {
   }
 
   if (view.osk && view.osk->open) {
-    DrawOsk(fb, *view.osk);
+    DrawOskInternal(fb, *view.osk);
   } else if (view.menu.open) {
-    DrawMenu(fb, view.menu);
+    DrawMenuInternal(fb, view.menu);
   }
 
   DrawCrosshair(fb, view.cursor_x, view.cursor_y);
 }
+
+void DrawMenu(Framebuffer& fb, const MenuView& menu) { DrawMenuInternal(fb, menu); }
+
+void DrawOsk(Framebuffer& fb, const Osk& osk) { DrawOskInternal(fb, osk); }
 
 } // namespace bd

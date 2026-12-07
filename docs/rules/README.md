@@ -4,4 +4,4 @@ Specs come only from Beatdown Decoder, and they are written down in [../formats/
 
 No game data, extracted assets, or decompiled code belong in this repository. Tests use synthetic fixtures.
 
-Milestone 1 does not read `BEATDOWN.DAT`, palettes, or sprites. Those specs are for a later milestone.
+Palette tables, resource containers, RLE frames, and `.csp` files are implemented from those specs. A field the spec does not define is not inferred.
