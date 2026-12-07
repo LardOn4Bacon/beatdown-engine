@@ -107,11 +107,15 @@ void TestPlacementAndTiming() {
   const auto timing = bd::ParseUnitTiming(exe.data(), exe.size());
   CHECK(timing);
   CHECK(timing.value.from_exe);
+  CHECK(timing.value.rows[0].think_ms == 60);
   CHECK(timing.value.rows[0].walk_frame_ms == 63);
   CHECK(timing.value.rows[0].run_frame_ms == 62);
   CHECK(timing.value.rows[0].idle_frame_ms == 80);
   CHECK(timing.value.rows[0].walk_step_ms == 290);
   CHECK(timing.value.rows[0].run_step_ms == 220);
+  CHECK(timing.value.rows[0].idle_pause_ms == 20000);
+  CHECK(bd::PeriodForSlot(timing.value.rows[0], 2) == 60);
+  CHECK(bd::PeriodForSlot(timing.value.rows[0], 4) == bd::kDeathFrameMs);
   CHECK(!bd::ParseUnitTiming(exe.data(), 32));
   CHECK(!bd::ParseUnitTiming(exe.data(), static_cast<size_t>(bd::kUnitTimingFileOffset) + 10));
   auto mismatched = signed_row;
@@ -122,6 +126,7 @@ void TestPlacementAndTiming() {
   CHECK(!bd::ParseUnitTiming(garbage.data(), garbage.size()));
 
   bd::UnitTimingRow paced;
+  paced.think_ms = 100;
   paced.walk_frame_ms = 100;
   paced.run_frame_ms = 40;
   paced.idle_frame_ms = 80;
@@ -136,7 +141,11 @@ void TestPlacementAndTiming() {
   CHECK(bd::PeriodForSlot(paced, 0) == 80);
   CHECK(bd::PeriodForSlot(paced, 1) == 100);
   CHECK(bd::PeriodForSlot(paced, 2) == 100);
-  CHECK(bd::PeriodForSlot(paced, 4) == 80);
+  CHECK(bd::PeriodForSlot(paced, 4) == bd::kDeathFrameMs);
+  CHECK(bd::FramesAdvanced(121, bd::kBleedFrameMs, true) == 1);
+  CHECK(bd::FramesAdvanced(120, bd::kBleedFrameMs, true) == 0);
+  CHECK(bd::FramesAdvanced(33, bd::kDeathFrameMs) == 0);
+  CHECK(bd::FramesAdvanced(34, bd::kDeathFrameMs) == 1);
   CHECK(bd::AnimFrame(0, 101, bd::PeriodForSlot(paced, 2)) == 1);
   CHECK(bd::AttackMuzzle(1));
   CHECK(bd::AttackMuzzle(3));
@@ -155,15 +164,16 @@ void TestPlacementAndTiming() {
   CHECK(walk.slot == 1);
   CHECK(walk.frame == 0);
   CHECK(walk.dir == 2);
-  const bd::DemoPose corpse = bd::DemoPoseAt(paced, 3200, 0);
+  // idle 640 + walk 800 + attack 800 + run 320 + death 33*8 = 2824.
+  const bd::DemoPose corpse = bd::DemoPoseAt(paced, 2824, 0);
   CHECK(corpse.corpse);
   CHECK(corpse.blood);
   CHECK(corpse.frame == 7);
   CHECK(corpse.overlay_frame == 0);
-  const bd::DemoPose pool = bd::DemoPoseAt(paced, 3200 + 81, 0);
+  const bd::DemoPose pool = bd::DemoPoseAt(paced, 2824 + 34, 0);
   CHECK(pool.corpse);
   CHECK(pool.overlay_frame == 1);
-  const bd::DemoPose turned = bd::DemoPoseAt(paced, 3840, 2);
+  const bd::DemoPose turned = bd::DemoPoseAt(paced, 3088, 2);
   CHECK(turned.slot == 0);
   CHECK(turned.frame == 0);
   CHECK(turned.dir == 3);
@@ -370,12 +380,12 @@ void TestDraw() {
   CHECK(sheet.value.frame[1][0] == 2);
   CHECK(sheet.value.frame[2][0] == 2);
   CHECK(!sheet.value.attack_muzzle);
-  CHECK(sheet.value.frame[4][0] == 2);
+  CHECK(sheet.value.frame[4][0] == 6);
   CHECK(sheet.value.frame[5][0] == -1);
   CHECK(sheet.value.period_ms[0] == 80);
   CHECK(sheet.value.period_ms[1] == 100);
-  CHECK(sheet.value.period_ms[2] == 100);
-  CHECK(sheet.value.period_ms[4] == 80);
+  CHECK(sheet.value.period_ms[2] == bd::kPlaceholderThinkMs);
+  CHECK(sheet.value.period_ms[4] == bd::kDeathFrameMs);
   CHECK(sheet.value.period_ms[5] == 0);
   CHECK(sheet.value.pixels[0] == 40);
 }
@@ -435,16 +445,18 @@ void TestFixtureLoad() {
   const bd::UnitLoad good = bd::LoadUnitLayer(matched, "", root.string());
   CHECK(good.error.empty());
   CHECK(matched.timing_from_exe);
+  CHECK(matched.timing().rows[0].think_ms == 60);
   CHECK(matched.timing().rows[0].walk_frame_ms == 63);
   CHECK(matched.timing().rows[0].run_frame_ms == 62);
   CHECK(matched.timing().rows[0].idle_frame_ms == 80);
   CHECK(matched.timing().rows[0].walk_step_ms == 290);
   CHECK(matched.timing().rows[0].run_step_ms == 220);
+  CHECK(matched.timing().rows[0].idle_pause_ms == 20000);
   const auto matched_sheet = bd::RenderAnimSheet(matched, 0, 0);
   CHECK(matched_sheet);
   CHECK(matched_sheet.value.period_ms[1] == 63);
-  CHECK(matched_sheet.value.period_ms[2] == 63);
-  CHECK(matched_sheet.value.period_ms[4] == 80);
+  CHECK(matched_sheet.value.period_ms[2] == 60);
+  CHECK(matched_sheet.value.period_ms[4] == bd::kDeathFrameMs);
 
   std::filesystem::remove(root / "beatdown.exe");
   bd::MapRenderer plain;

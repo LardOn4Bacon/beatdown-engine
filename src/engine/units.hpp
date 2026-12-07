@@ -97,18 +97,24 @@ static_assert(kUnitTimingBytes == 468);
 inline constexpr uint16_t kUnitTimingSignature[] = {60, 63, 62, 80, 290, 220, 20000};
 inline constexpr int kUnitTimingSignatureWords = 7;
 
-// Word 1 walk ms/frame, word 2 run ms/frame, word 3 idle ms/frame,
-// word 4 walk ms/cell, word 5 run ms/cell. Word 0 is not named.
+// docs/rules/units.md section 2. Word 0 is think_ms, word 6 is idle_pause_ms.
+// Words 4 and 5 are walk and run ms per cell.
+inline constexpr int kTimingWordThink = 0;
 inline constexpr int kTimingWordWalkFrame = 1;
 inline constexpr int kTimingWordRunFrame = 2;
 inline constexpr int kTimingWordIdleFrame = 3;
 inline constexpr int kTimingWordWalkStep = 4;
 inline constexpr int kTimingWordRunStep = 5;
+inline constexpr int kTimingWordIdlePause = 6;
 
-// Attack has no period in this table; combat code sets that frame later.
-// Death advance is not decoded yet. Both use the walk/idle frame rule as a
-// guess: attack takes the walk period, death takes the idle period.
-// decoder answer 2026-12-07. provisional, decoder guess.
+// docs/rules/units.md section 4. Attack (slot 2) advances once per think_ms.
+// Dying (state 0x16, slot 4) advances when now - stamp > 33.
+// Bleeding (state 0x17) advances the pool when now - stamp >= 121, then holds
+// past 15000 ms. Fading (state 0x18) steps a counter every >= 1001 ms.
+inline constexpr int kDeathFrameMs = 33;
+inline constexpr int kBleedFrameMs = 121;
+inline constexpr int kBleedHoldMs = 15000;
+inline constexpr int kFadeStepMs = 1001;
 
 // The loader writes 220 into +0xa1. Used here as the effect frame period.
 // provisional, decoder guess.
@@ -116,11 +122,13 @@ inline constexpr int kEffectFrameMs = 220;
 
 // Used when beatdown.exe is missing, short, unreadable, or row 0 does not match.
 // provisional, not decoded yet. These are not the game's numbers.
+inline constexpr uint16_t kPlaceholderThinkMs = 70;
 inline constexpr uint16_t kPlaceholderWalkFrameMs = 100;
 inline constexpr uint16_t kPlaceholderRunFrameMs = 40;
 inline constexpr uint16_t kPlaceholderIdleFrameMs = 80;
 inline constexpr uint16_t kPlaceholderWalkStepMs = 200;
 inline constexpr uint16_t kPlaceholderRunStepMs = 90;
+inline constexpr uint16_t kPlaceholderIdlePauseMs = 500;
 
 // A stored period of 0 would advance on every check. Clamped at use.
 // provisional, decoder guess.
@@ -136,11 +144,13 @@ struct UnitPlace {
 };
 
 struct UnitTimingRow {
+  uint16_t think_ms = 0;
   uint16_t walk_frame_ms = 0;
   uint16_t run_frame_ms = 0;
   uint16_t idle_frame_ms = 0;
   uint16_t walk_step_ms = 0;
   uint16_t run_step_ms = 0;
+  uint16_t idle_pause_ms = 0;
 };
 
 struct UnitTiming {
@@ -188,6 +198,16 @@ struct UnitRequest {
   bool demo = false;
 };
 
+struct UnitPose {
+  int slot = -1;
+  int world_x = 0;
+  int world_y = 0;
+  int facing = 0;
+  int state = 0;
+  bool running = false;
+  bool selected = false;
+};
+
 // owner 0-3, type 0-9 -> bank owner*10 + type.
 // owner 4, type 10-17 -> bank 30 + type (banks 40-47).
 // docs/formats/map-objects.md. Returns -1 when the pair is not in that table.
@@ -195,11 +215,15 @@ int UnitBank(int owner, int type);
 
 UnitPlace PlaceUnit(int world_x, int world_y, int tile_z);
 
-// A frame advances when now - last > period, last starting at 0 and then
-// stepping by the period. Returns how many advances have happened by `now`.
-int64_t FramesAdvanced(int64_t now, int period);
-int AnimFrame(int start, int64_t now, int period);
+// A frame advances when now - last > period (docs/rules/units.md section 4),
+// last starting at 0 and then stepping by the period. inclusive is the
+// bleeding test, now - last >= period.
+int64_t FramesAdvanced(int64_t now, int period, bool inclusive = false);
+int AnimFrame(int start, int64_t now, int period, bool inclusive = false);
 int PeriodForSlot(const UnitTimingRow& row, int slot);
+
+// Selection outline colour. Same value the unit layer strokes.
+inline constexpr Color kSelectColor{244, 208, 63, 255};
 
 // Gang banks leave slot 3 empty (sprite-container.md). A running gang unit
 // keeps the walk slot. provisional, decoder guess.
@@ -225,6 +249,7 @@ class UnitLayer {
   int used = 0;
 
   std::string Bind(const MissionMap& map, const Tileset& tiles);
+  void ApplyPoses(const std::vector<UnitPose>& poses, const Tileset& tiles, const MissionMap& map);
   void GrowBounds(int& min_x, int& min_y, int& max_x, int& max_y) const;
 
   std::string PaintCell(uint8_t* pixels, int dest_w, int dest_h, int origin_x, int origin_y, int scale, int cell_x,
@@ -244,6 +269,7 @@ class UnitLayer {
 
  private:
   struct View {
+    int slot = -1;
     int world_x = 0;
     int world_y = 0;
     int cell_x = 0;
@@ -280,6 +306,7 @@ class UnitLayer {
   UnitTiming timing_;
   Palette palette_;
   std::vector<View> views_;
+  std::vector<int> slot_view_;
   std::vector<std::vector<int>> cells_;
   int grid_w_ = 0;
   int grid_h_ = 0;

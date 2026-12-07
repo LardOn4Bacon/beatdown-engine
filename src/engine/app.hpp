@@ -16,6 +16,7 @@ struct Options {
   std::string overview;
   std::string bindings_path;
   std::string anim_test;
+  std::string script;
   bool headless = false;
   bool windowed = false;
   bool viewer = false;

@@ -163,6 +163,50 @@ std::string MapRenderer::SetUnitLayer(UnitLayer layer) {
   return {};
 }
 
+UnitTiming MapRenderer::PlayTiming() const {
+  if (units_.on) {
+    return units_.timing();
+  }
+  return PlaceholderTiming();
+}
+
+void MapRenderer::ApplyPoses(const std::vector<UnitPose>& poses) {
+  if (!loaded_) {
+    return;
+  }
+  for (const UnitPose& pose : poses) {
+    if (pose.slot < 0 || pose.slot >= static_cast<int>(map_.units.size())) {
+      continue;
+    }
+    MapUnit& unit = map_.units[static_cast<size_t>(pose.slot)];
+    int x = pose.world_x;
+    int y = pose.world_y;
+    if (x < 0) {
+      x = 0;
+    }
+    if (y < 0) {
+      y = 0;
+    }
+    if (x > 65535) {
+      x = 65535;
+    }
+    if (y > 65535) {
+      y = 65535;
+    }
+    unit.x = static_cast<uint16_t>(x);
+    unit.y = static_cast<uint16_t>(y);
+    unit.facing = static_cast<uint8_t>(pose.facing & 7);
+    unit.state = static_cast<uint8_t>(pose.state);
+    unit.running = pose.running ? 1 : 0;
+    unit.selected = pose.selected ? 1 : 0;
+  }
+  if (units_.on) {
+    units_.ApplyPoses(poses, tiles_, map_);
+  }
+}
+
+PathBenchStats MapRenderer::PathBench(int units) const { return BenchPaths(map_, tiles_, units); }
+
 std::string MapRenderer::Load(MissionMap map, Tileset tiles, Palette palette, const LightMap* light, const GameLt* lut,
                               const GameTr* gametr) {
   loaded_ = false;
@@ -792,6 +836,8 @@ std::string MapSession::OpenPath(const std::string& map_path, int view_w, int vi
   PlaceCamera(view_w, view_h, camera_set, camera);
   active = true;
   listing = false;
+  play_.Reset(renderer_.map(), renderer_.tiles(), renderer_.PlayTiming());
+  Log(play_.note());
   Log("map " + std::to_string(renderer_.map().width) + "x" + std::to_string(renderer_.map().height) + " " +
       renderer_.map().tileset + (renderer_.map().night ? " night" : " day") + " \"" + renderer_.map().title + "\"");
   return {};
@@ -832,7 +878,8 @@ void MapSession::Scroll(float dx, float dy, float cursor_x, float cursor_y, int 
 }
 
 std::string MapSession::Draw(Framebuffer& fb, double fps, double render_ms, int cursor_x, int cursor_y,
-                             int64_t time_ms, bool chrome) const {
+                             int64_t time_ms, bool chrome, bool box, int box_x0, int box_y0, int box_x1,
+                             int box_y1) const {
   if (!renderer_.loaded()) {
     return {};
   }
@@ -844,6 +891,11 @@ std::string MapSession::Draw(Framebuffer& fb, double fps, double render_ms, int 
     DrawText(fb, 8, 8, error, kBad, 1);
     return error;
   }
+  DrawPathMarks(fb, camera.x, camera.y, play_.marks());
+  if (box) {
+    fb.StrokeRect(box_x0, box_y0, box_x1 - box_x0, box_y1 - box_y0, kFocus, 1);
+  }
+  Crosshair(fb, cursor_x, cursor_y);
   if (!chrome && !debug) {
     return {};
   }
@@ -881,10 +933,50 @@ std::string MapSession::Draw(Framebuffer& fb, double fps, double render_ms, int 
       DrawText(fb, 2, y + 8, extra, kFocus, 1);
     }
   }
-  if (chrome) {
-    Crosshair(fb, cursor_x, cursor_y);
-  }
   return {};
+}
+
+void MapSession::PlayClick(int world_x, int world_y, bool add) { play_.Click(world_x, world_y, add); }
+
+void MapSession::PlayBox(int x0, int y0, int x1, int y1, bool add) { play_.Box(x0, y0, x1, y1, add); }
+
+void MapSession::PlayDeselect() { play_.Deselect(); }
+
+bool MapSession::PlayOrderAt(int world_x, int world_y, bool queue, int64_t time_ms) {
+  const HoverCell hover = renderer_.Hit(world_x, world_y, time_ms);
+  if (!hover.on) {
+    return false;
+  }
+  return play_.Order(hover.x, hover.y, queue);
+}
+
+void MapSession::PlayStop() { play_.Stop(); }
+
+int MapSession::PlayCycle(int dir, int view_w, int view_h) {
+  const int slot = play_.Cycle(dir);
+  if (slot < 0 || view_w < 1 || view_h < 1) {
+    return slot;
+  }
+  const UnitPlace place = PlaceUnit(play_.world_x(slot), play_.world_y(slot), 0);
+  const int cx = place.left + (kSelectX0 + kSelectX1) / 2;
+  const int cy = place.top + (kSelectY0 + kSelectY1) / 2;
+  cam_x = static_cast<float>(cx - view_w / 2);
+  cam_y = static_cast<float>(cy - view_h / 2);
+  const MapCamera lo = renderer_.Clamp(MapCamera{renderer_.bounds().min_x, renderer_.bounds().min_y}, view_w, view_h);
+  const MapCamera hi = renderer_.Clamp(MapCamera{renderer_.bounds().max_x, renderer_.bounds().max_y}, view_w, view_h);
+  cam_x = std::clamp(cam_x, static_cast<float>(lo.x), static_cast<float>(hi.x));
+  cam_y = std::clamp(cam_y, static_cast<float>(lo.y), static_cast<float>(hi.y));
+  return slot;
+}
+
+void MapSession::PlayGroup(int which, bool assign) { play_.Group(which, assign); }
+
+void MapSession::PlayTick(int64_t dt_ms) {
+  if (!active || units.demo) {
+    return;
+  }
+  play_.Tick(dt_ms);
+  renderer_.ApplyPoses(play_.Poses());
 }
 
 void DrawMapList(Framebuffer& fb, const std::vector<std::string>& names, int index) {

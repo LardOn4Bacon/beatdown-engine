@@ -55,7 +55,7 @@ beatdown [--data DIR] [--windowed] [--headless] [--frames N]
          [--viewer] [--sprite PATH] [--frame N] [--sheet FILE]
          [--map PATH] [--camera X,Y] [--overview FILE] [--overview-scale N]
          [--bench N] [--units on|off] [--demo] [--anim-time MS]
-         [--anim-test FILE] [--anim-bank N]
+         [--anim-test FILE] [--anim-bank N] [--script FILE]
 ```
 
 `--data` accepts the game root or the installer folder `Program_Executable_Files`. Names are matched without case. `--headless` uses SDL's dummy video driver. `--frames` exits after N frames (headless defaults to 1). `--screenshot` writes the logical frame, not the scaled window, as a PNG.
@@ -69,9 +69,12 @@ beatdown --map PATH --units on --headless --camera X,Y --screenshot out.png
 beatdown --map PATH --units on --headless --overview out.png --overview-scale N
 beatdown --map PATH --units on --headless --bench N
 beatdown --data DIR --anim-test out.png --anim-bank 0 --anim-time MS
+beatdown --map PATH --units on --headless --script orders.txt --screenshot out.png
 ```
 
-`--map` draws the play area. The right stick, d-pad, and the cursor near a screen edge scroll the camera, clamped to the map. Back, Select, or F2 toggles the cell and flag overlay. The MAPS menu lists `.map` files under the data folder. `--overview` writes the whole play area, scaled down so the longer side stays within 4096 unless `--overview-scale` asks for a factor. `--bench N` prints average and 95th-percentile milliseconds for N frames.
+`--map` draws the play area. The right stick, d-pad, and the cursor near a screen edge scroll the camera, clamped to the map. Back, Select, or F2 toggles the cell and flag overlay. The MAPS menu lists `.map` files under the data folder. `--overview` writes the whole play area, scaled down so the longer side stays within 4096 unless `--overview-scale` asks for a factor. `--bench N` prints average and 95th-percentile milliseconds for N frames, and also times N path searches.
+
+On a map, the left stick moves the cursor. A selects the player's unit under the cursor, and holding A drags a box. Paddle 1 adds to the selection. X orders the selection to walk to the cell under the cursor. Paddle 2 queues that cell. Y stops. B deselects, and leaves the map when nothing is selected. The shoulders cycle the player's units. The triggers are control groups 1 and 2: hold paddle 1 and pull a trigger to store the selection, pull it alone to recall. `--script` replays timed controller lines (`button`, `axis`, `cursor`) on a fixed 16 ms step. Keyboard and mouse mirror those actions on a desktop.
 
 `--units on` draws each used unit record from `res/alforno.23` in pass 1, before that cell's walls, and adds `blood.csp`, `bloodspt.csp`, and `molotov.csp` when the record asks for them. `--units off` leaves the map bare. The default draws units when those files are present. `--demo` cycles every unit through its actions and directions while the camera controls keep working. `--anim-test` writes one bank as eight directions by six action slots. The frame comes from the unit timing table in `beatdown.exe` when row 0 matches; otherwise the sheet still writes, using placeholder periods. `--anim-time` freezes that clock for a screenshot or the sheet. A missing or unreadable table does not stop a map from loading.
 

@@ -17,6 +17,11 @@ int main(int argc, char** argv) {
     std::cerr << units << '\n';
     return 1;
   }
+  const std::string play = synthetic::WritePlayMap(argv[1]);
+  if (!play.empty()) {
+    std::cerr << play << '\n';
+    return 1;
+  }
   std::cout << "fixtures: " << argv[1] << '\n';
   return 0;
 }

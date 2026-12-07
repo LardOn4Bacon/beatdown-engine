@@ -10,6 +10,16 @@
 
 namespace bd {
 
+// Latched controller state from a script. Indexed by the SDL controller enums.
+struct ScriptPad {
+  bool on = false;
+  bool cursor_set = false;
+  float cursor_x = 0.f;
+  float cursor_y = 0.f;
+  float axis[SDL_CONTROLLER_AXIS_MAX]{};
+  bool button[SDL_CONTROLLER_BUTTON_MAX]{};
+};
+
 struct FrameInput {
   float cursor_x = 0.f;
   float cursor_y = 0.f;
@@ -36,6 +46,7 @@ class Input {
 
   void SetCursorEnabled(bool enabled);
   void SetViewport(const ScaleResult& viewport);
+  void SetScriptPad(const ScriptPad& pad);
   void HandleEvent(const SDL_Event& event);
   FrameInput EndFrame(float dt);
 
@@ -62,6 +73,7 @@ class Input {
   int camera_axis_y_ = SDL_CONTROLLER_AXIS_RIGHTY;
   bool was_down_[static_cast<int>(Action::Count)]{};
   bool cursor_enabled_ = true;
+  ScriptPad script_{};
   ScaleResult viewport_{};
   int base_w_ = 640;
   int base_h_ = 480;

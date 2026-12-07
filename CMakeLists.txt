@@ -48,6 +48,8 @@ add_library(beatdown_engine STATIC
   src/engine/mapfile.cpp
   src/engine/mapview.cpp
   src/engine/units.cpp
+  src/engine/play.cpp
+  src/engine/script.cpp
   src/engine/app.cpp
 )
 
@@ -68,7 +70,7 @@ enable_testing()
 add_executable(gen_fixtures tests/gen_fixtures.cpp)
 target_include_directories(gen_fixtures PRIVATE ${CMAKE_SOURCE_DIR}/tests)
 
-add_executable(beatdown_tests tests/test_engine.cpp tests/test_formats.cpp tests/test_units.cpp)
+add_executable(beatdown_tests tests/test_engine.cpp tests/test_formats.cpp tests/test_units.cpp tests/test_play.cpp)
 target_include_directories(beatdown_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
 target_link_libraries(beatdown_tests PRIVATE beatdown_engine)
 target_compile_definitions(beatdown_tests PRIVATE
@@ -173,6 +175,31 @@ add_test(NAME anim_sheet
     --anim-time 201
 )
 set_tests_properties(map_headless map_overview map_bench map_units map_units_overview map_units_bench map_units_demo anim_sheet PROPERTIES
+  DEPENDS gen_fixtures
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+)
+add_test(NAME play_select
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/play_shot.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    select
+    ${CMAKE_CURRENT_BINARY_DIR}/select.png
+)
+add_test(NAME play_path
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/play_shot.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    path
+    ${CMAKE_CURRENT_BINARY_DIR}/path.png
+)
+add_test(NAME play_bench
+  COMMAND beatdown
+    --headless
+    --data ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    --map maps/play.map
+    --bench 16
+)
+set_tests_properties(play_select play_path play_bench PROPERTIES
   DEPENDS gen_fixtures
   ENVIRONMENT "SDL_VIDEODRIVER=dummy"
 )

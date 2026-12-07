@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -551,6 +552,131 @@ inline std::string WriteUnitDemo(const std::filesystem::path& root) {
   unit.max_hp = 10;
   map.units.push_back(unit);
   if (const std::string err = WriteBytes(root / "maps" / "sample.map", MakeMap(map)); !err.empty()) {
+    return err;
+  }
+  return {};
+}
+
+// Play-area layout for the controller fixture. The wall is a column the unit
+// has to walk around. Numbers are derived in ComputePlayAim.
+inline constexpr int kPlayW = 24;
+inline constexpr int kPlayH = 20;
+inline constexpr int kPlayUnitX = 8;
+inline constexpr int kPlayUnitY = 10;
+inline constexpr int kPlayGoalX = 14;
+inline constexpr int kPlayGoalY = 10;
+inline constexpr int kPlayWallX = 10;
+inline constexpr int kPlayWallY0 = 8;
+inline constexpr int kPlayWallY1 = 12;
+
+struct PlayAim {
+  int camera_x = 0;
+  int camera_y = 0;
+  int cursor_x = 200;
+  int cursor_y = 200;
+  int goal_cursor_x = 0;
+  int goal_cursor_y = 0;
+};
+
+// Flat-ground placement from docs/formats (z 96, dx 9, dy 39). The engine test
+// checks this against bd::PlaceUnit.
+inline PlayAim ComputePlayAim() {
+  const int world_x = kPlayUnitX * 33;
+  const int world_y = kPlayUnitY * 33;
+  const int cell_x = world_x / 33;
+  const int cell_y = world_y / 33;
+  const int qx = (cell_x - cell_y) * 32;
+  const int qy = (cell_x + cell_y) * 24 - 96;
+  const int left = qx - 9;
+  const int top = qy + 39;
+  const int box_x0 = left + 24;
+  const int box_x1 = left + 60;
+  const int box_y0 = top + 10;
+  const int box_y1 = top + 71;
+  PlayAim aim;
+  aim.cursor_x = 200;
+  aim.cursor_y = 200;
+  aim.camera_x = (box_x0 + box_x1) / 2 - aim.cursor_x;
+  aim.camera_y = (box_y0 + box_y1) / 2 - aim.cursor_y;
+  const int goal_x = (kPlayGoalX - kPlayGoalY) * 32 + 32;
+  const int goal_y = (kPlayGoalX + kPlayGoalY) * 24 + 24;
+  aim.goal_cursor_x = goal_x - aim.camera_x;
+  aim.goal_cursor_y = goal_y - aim.camera_y;
+  return aim;
+}
+
+inline std::string WriteText(const std::filesystem::path& path, const std::string& text) {
+  return WriteBytes(path, std::vector<uint8_t>(text.begin(), text.end()));
+}
+
+inline std::string WritePlayMap(const std::filesystem::path& root) {
+  std::error_code ec;
+  std::filesystem::create_directories(root / "maps", ec);
+  if (ec) {
+    return "cannot create play map directory";
+  }
+  const std::vector<int16_t> ground = {1, 1, 2, 2, 2, 0, 1, 1};
+  std::vector<SynthDef> defs;
+  auto add = [&](int index, uint16_t flags) {
+    SynthDef def;
+    def.index = index;
+    def.z = 96;
+    def.flags = flags;
+    def.layers.push_back(SynthLayer{0, 0, 0, kSampleW, kSampleH, 0, 0});
+    defs.push_back(def);
+  };
+  add(0, 0);
+  add(1, 0x21);
+  add(2, 0x02);
+  add(3, 0x08);
+  add(4, 0x10);
+  add(5, 0x12);
+  const auto cti = MakeCti(defs, {SynthImage{kSampleW, kSampleH, ground}}, nullptr);
+  if (const std::string err = WriteBytes(root / "maps" / "day.cti", cti); !err.empty()) {
+    return err;
+  }
+  SynthMap map;
+  map.w = kPlayW;
+  map.h = kPlayH;
+  map.play.assign(static_cast<size_t>(kPlayW * kPlayH), 0);
+  for (int y = kPlayWallY0; y <= kPlayWallY1; ++y) {
+    map.play[static_cast<size_t>(y * kPlayW + kPlayWallX)] = 1;
+  }
+  map.play[0] = 2;
+  map.play[1] = 3;
+  map.play[static_cast<size_t>(kPlayW)] = 4;
+  map.play[static_cast<size_t>(kPlayW + 1)] = 5;
+  map.tileset = "day.til";
+  map.title = "PLAY";
+  map.briefing = "MOVE";
+  SynthUnit unit;
+  unit.slot = 0;
+  unit.x = static_cast<uint16_t>(kPlayUnitX * 33);
+  unit.y = static_cast<uint16_t>(kPlayUnitY * 33);
+  unit.hp = 10;
+  unit.max_hp = 10;
+  map.units.push_back(unit);
+  if (const std::string err = WriteBytes(root / "maps" / "play.map", MakeMap(map)); !err.empty()) {
+    return err;
+  }
+  const PlayAim aim = ComputePlayAim();
+  if (const std::string err = WriteText(root / "play-camera.txt", std::to_string(aim.camera_x) + "," + std::to_string(aim.camera_y) + "\n");
+      !err.empty()) {
+    return err;
+  }
+  std::ostringstream select;
+  select << "# synthetic controller script\n"
+         << "0 cursor " << aim.cursor_x << " " << aim.cursor_y << "\n"
+         << "0 button a down\n"
+         << "16 button a up\n";
+  if (const std::string err = WriteText(root / "select.txt", select.str()); !err.empty()) {
+    return err;
+  }
+  std::ostringstream path;
+  path << select.str() << "32 cursor " << aim.goal_cursor_x << " " << aim.goal_cursor_y << "\n"
+       << "32 button x down\n"
+       << "48 button x up\n";
+  if (const std::string err = WriteText(root / "path.txt", path.str()); !err.empty()) {
     return err;
   }
   return {};
