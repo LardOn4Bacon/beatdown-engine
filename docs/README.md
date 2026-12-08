@@ -58,6 +58,7 @@ beatdown [--data DIR] [--windowed] [--headless] [--frames N]
          [--anim-test FILE] [--anim-bank N] [--script FILE]
          [--sim-ticks N] [--debug-log N]
          [--mission NAME] [--menu-script FILE]
+         [--music DIR] [--audio-test FILE] [--video-test FILE]
 ```
 
 `--data` accepts the game root or the installer folder `Program_Executable_Files`. Names are matched without case. `--headless` uses SDL's dummy video driver. `--frames` exits after N frames (headless defaults to 1). `--screenshot` writes the logical frame, not the scaled window, as a PNG.
@@ -76,6 +77,8 @@ beatdown --map PATH --units on --headless --sim-ticks N --screenshot out.png
 beatdown --map PATH --headless --debug-log N --sim-ticks N
 beatdown --data DIR --mission NAME --headless --sim-ticks N
 beatdown --data DIR --menu-script FILE --headless
+beatdown --audio-test mix.wav
+beatdown --video-test FILE.smk --frames N --screenshot out.png
 ```
 
 `--map` draws the play area. The right stick, d-pad, and the cursor near a screen edge scroll the camera, clamped to the map. Back, Select, or F2 toggles the cell and flag overlay. The MAPS menu lists `.map` files under the data folder. `--overview` writes the whole play area, scaled down so the longer side stays within 4096 unless `--overview-scale` asks for a factor. `--bench N` prints average and 95th-percentile milliseconds for N frames, times N path searches, and runs N combat ticks with gang AI active.
@@ -103,3 +106,25 @@ On a map, the left stick moves the cursor. A selects the player's unit under the
 `--frame` is the file-order frame index. `--frames` with `--sheet` is how many of those frames to put in the grid (0 means every frame). Sprites are drawn integer-scaled with nearest filtering inside the 640x480 view. The record has no hotspot, so none is drawn.
 
 Bindings live in `config/bindings.cfg`.
+
+## Audio, video, options
+
+Sound events named in `docs/rules` (click, swing, hit, explosion, death, whistle, cash) are hooked into combat, death, and the cash handover. `docs/formats` does not say which `BEATDOWN.DAT` WAV index is which event, so those samples stay silent until that mapping exists. The mixer itself is SDL2 audio. A missing device is not fatal.
+
+`--music DIR` (or `music=` in `beatdown.conf`, or `BEATDOWN_MUSIC`) is a folder of ripped CD tracks: wav, ogg, or flac. Menus play that folder in track-number order, then file name. A mission uses settings `+0x24`: below 2, a random track numbered 5 or higher; 2 or more plays that number. The "2 or more" rule is the guess in `docs/formats/map-objects.md`. A missing folder or track is logged and the game continues.
+
+The only movie name in the specs is the ending, `nichodon.smk` (`docs/formats/cpg.md`). It plays, with its audio, when the campaign is finished and the file is in the data folder. A or Start skips it. The picture is integer-scaled and centered. No intro filename is specified. Options stores skip-intro for when one is.
+
+Options (from the main menu) is controller-driven: music volume, SFX volume, skip intro, scale (fit, 1x, 2x, 3x), and the FPS overlay. Left and right change the row. A steps a volume up or toggles the others. Settings are written to `$XDG_CONFIG_HOME/beatdown/settings.cfg`, or `$HOME/.config/beatdown/settings.cfg`. `BEATDOWN_CONFIG_DIR` overrides that directory. `DisplayFPS` in `res/beatdown.cfg` is the overlay default until a setting is saved.
+
+`--bench N` still prints average and 95th-percentile milliseconds for the map renderer. In a window it also plays N presented frames and prints `frame bench frames=N avg=… ms p95=… ms`, then exits. `--audio-test FILE` writes a short stereo WAV mix with no device. `--video-test FILE` decodes N frames to PNG and fails if the file is not a Smacker movie.
+
+### Armada OS / Gamescope
+
+The Fedora aarch64 archive contains `launch-beatdown.sh` and `beatdown.desktop` next to the binary.
+
+1. Extract the archive into its own directory.
+2. Copy `beatdown.conf.example` to `beatdown.conf`. Set `data=` to the Beatdown folder you legally own, and `music=` to a folder of ripped CD tracks if you have one. The same keys in the XDG settings file are used when `beatdown.conf` does not set them.
+3. Desktop Mode: copy `beatdown.desktop` to `~/.local/share/applications/`, or keep it beside the script and launch that copy. `%k` is the desktop file's own directory, so the script has to stay next to it.
+4. Steam, Games, Add a Non-Steam Game. Choose `launch-beatdown.sh`. In Game Mode, Gamescope provides Wayland. The script asks SDL for Wayland first.
+5. On device, measure a mission with `./launch-beatdown.sh --map maps/m1.map --bench 300` and read `frame bench` for average and p95 frame time. The FPS line in the corner is the same clock; turn it off in Options.

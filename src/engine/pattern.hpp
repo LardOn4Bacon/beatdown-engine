@@ -29,6 +29,7 @@ struct MenuView {
 struct FrameView {
   double fps = 0;
   double frame_ms = 0;
+  bool show_fps = true;
   int cursor_x = 0;
   int cursor_y = 0;
   bool box = false;

@@ -18,6 +18,7 @@ void PrintUsage() {
       << "                [--anim-test FILE] [--anim-bank N] [--script FILE]\n"
       << "                [--sim-ticks N] [--debug-log N]\n"
       << "                [--mission NAME] [--menu-script FILE]\n"
+      << "                [--music DIR] [--audio-test FILE] [--video-test FILE]\n"
       << "\n"
       << "Point --data at a folder of Beatdown files you legally own. The folder may be\n"
       << "the game root or Program_Executable_Files. --viewer browses palettes and sprites.\n"
@@ -33,7 +34,9 @@ void PrintUsage() {
       << "          --map PATH --units on --headless --sim-ticks N --screenshot OUT\n"
       << "          --map PATH --headless --debug-log N --sim-ticks N\n"
       << "          --data DIR --mission NAME --headless --sim-ticks N\n"
-      << "          --data DIR --menu-script FILE --headless\n";
+      << "          --data DIR --menu-script FILE --headless\n"
+      << "          --audio-test OUT.wav\n"
+      << "          --video-test FILE --frames N --screenshot OUT.png\n";
 }
 
 bool ParseCamera(const std::string& text, int& x, int& y) {
@@ -207,6 +210,12 @@ int main(int argc, char** argv) {
       }
       options.sim_ticks = static_cast<int>(parsed);
       options.sim_set = true;
+    } else if (arg == "--music") {
+      options.music_dir = need("--music");
+    } else if (arg == "--audio-test") {
+      options.audio_test = need("--audio-test");
+    } else if (arg == "--video-test") {
+      options.video_test = need("--video-test");
     } else if (arg == "--debug-log") {
       const std::string value = need("--debug-log");
       char* end = nullptr;
@@ -221,6 +230,10 @@ int main(int argc, char** argv) {
       PrintUsage();
       return 2;
     }
+  }
+  if (!options.audio_test.empty() && !options.video_test.empty()) {
+    bd::Log("--audio-test and --video-test are separate");
+    return 2;
   }
   if (options.headless && options.windowed) {
     bd::Log("headless ignores --windowed");

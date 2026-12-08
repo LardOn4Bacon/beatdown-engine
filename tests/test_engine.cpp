@@ -53,6 +53,15 @@ void TestScale() {
 
   const bd::ScaleResult tiny = bd::IntegerScale(320, 200, 640, 480);
   CHECK(tiny.scale == 1);
+
+  const bd::ScaleResult fit = bd::ScaleForMode(1920, 1080, 640, 480, 0);
+  CHECK(fit.scale == 2);
+  const bd::ScaleResult one = bd::ScaleForMode(1920, 1080, 640, 480, 1);
+  CHECK(one.scale == 1);
+  CHECK(one.w == 640);
+  CHECK(one.x == (1920 - 640) / 2);
+  const bd::ScaleResult asked = bd::ScaleForMode(1920, 1080, 640, 480, 3);
+  CHECK(asked.scale == 2);
 }
 
 void TestCursor() {
@@ -206,6 +215,7 @@ int TestUnits();
 int TestPlay();
 int TestFight();
 int TestMission();
+int TestMedia();
 
 int main() {
   TestScale();
@@ -220,6 +230,7 @@ int main() {
   g_failed += TestPlay();
   g_failed += TestFight();
   g_failed += TestMission();
+  g_failed += TestMedia();
   if (g_failed != 0) {
     std::cerr << g_failed << " check(s) failed\n";
     return 1;

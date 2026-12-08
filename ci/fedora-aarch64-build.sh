@@ -238,7 +238,10 @@ Launch with ./launch-beatdown.sh from this directory.
 libSDL2-2.0.so.0 is a real file next to the binary (rpath $ORIGIN).
 Mesa libGL / libEGL are not bundled; the device driver is used.
 Point --data, BEATDOWN_DATA, or beatdown.conf at Beatdown files you legally own.
-See DEVICE.md for the InputPlumber rear-button setup.
+music= in that file, or --music, is a folder of ripped wav, ogg, or flac tracks.
+beatdown.desktop and launch-beatdown.sh stay together for KDE and for Steam.
+Options (music, sfx, skip intro, scale, FPS) are saved under the XDG config dir.
+See DEVICE.md for the InputPlumber rear-button setup and a --bench measurement.
 EOF
 
 mkdir -p /out

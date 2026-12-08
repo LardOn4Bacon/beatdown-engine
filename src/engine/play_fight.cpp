@@ -436,6 +436,17 @@ bool Playfield::Attack(int target) {
   return any;
 }
 
+void Playfield::SetSfx(SfxFn fn, void* user) {
+  sfx_fn_ = fn;
+  sfx_user_ = user;
+}
+
+void Playfield::Cue(SfxId id) {
+  if (sfx_fn_ != nullptr) {
+    sfx_fn_(sfx_user_, id);
+  }
+}
+
 bool Playfield::DebugKill(int slot) {
   if (slot < 0 || slot >= static_cast<int>(actors_.size())) {
     return false;
@@ -554,6 +565,10 @@ void Playfield::ActFrame(int slot, int frame) {
     CancelAttack(actor);
     actor.target_x = 0;
     actor.target_y = 0;
+    // combat.md: click for the local player when the attack is cancelled.
+    if (actor.owner == kPlayerOwner) {
+      Cue(SfxId::Click);
+    }
     return;
   }
   if (StopBefore(cls, frame)) {
@@ -587,6 +602,9 @@ void Playfield::ActFrame(int slot, int frame) {
       return;
     }
   }
+  if (cls == 7 && frame == 2) {
+    Cue(SfxId::Swing);
+  }
   if (cls == 7 && frame == 3) {
     int fx = 0;
     int fy = 0;
@@ -600,6 +618,12 @@ void Playfield::ActFrame(int slot, int frame) {
         damage = 2;
       }
       ApplyHit(who, slot, damage);
+      // combat.md: one hit sound for Queen B, one for Thug and Pipeguy.
+      if (actor.type == 2) {
+        Cue(SfxId::HitQueen);
+      } else if (actor.type == 7 || actor.type == 8) {
+        Cue(SfxId::HitMelee);
+      }
     }
   }
   if (cls == 5 && frame == 3) {
@@ -777,6 +801,7 @@ void Playfield::AdvanceShots() {
       shot.x = CentreX(cell_x);
       shot.y = CentreY(cell_y);
       bombs_ += 1;
+      Cue(SfxId::Explosion);
       auto splash = [&](int x, int y, bool centre) {
         const int who = UnitInCell(x, y, -1);
         if (who < 0) {
@@ -924,6 +949,7 @@ void Playfield::ReportCrime(int criminal, int victim, int code) {
   if (Euclid2(officer.world_x, officer.world_y, crook.world_x, crook.world_y) > kCopFarPx * kCopFarPx) {
     return;
   }
+  Cue(SfxId::Whistle);
   if (!victim_cop && Euclid2(officer.world_x, officer.world_y, crook.world_x, crook.world_y) <= kCopClosePx * kCopClosePx &&
       !SightBlocked(officer.world_x, officer.world_y, crook.world_x, crook.world_y)) {
     Cuff(criminal, cuff_ms);
@@ -1289,6 +1315,7 @@ void Playfield::CopAI(int slot) {
         actor.order = 0x11;
         actor.target = best;
         actor.path_tries = 0;
+        Cue(SfxId::Whistle);
         return;
       }
     }
@@ -1352,6 +1379,7 @@ void Playfield::NeutralAI(int slot) {
         gangs_[static_cast<size_t>(don.owner)].pimp += moved;
       }
       ShowCash(actor);
+      Cue(SfxId::Cash);
       actor.order = 0;
       actor.target = -1;
       return;
@@ -1461,6 +1489,12 @@ void Playfield::DeathCheck(int slot) {
   actor.stepping = false;
   actor.waiting = false;
   actor.player = false;
+  // units.md: one death sound for the female types, another for everyone else.
+  if (actor.type == 2 || actor.type == 5 || actor.type == 13 || actor.type == 14) {
+    Cue(SfxId::DeathFemale);
+  } else {
+    Cue(SfxId::DeathOther);
+  }
 }
 
 void Playfield::Timers(int slot) {

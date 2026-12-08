@@ -1,20 +1,28 @@
 #include "engine/app.hpp"
 
+#include "engine/campaign.hpp"
 #include "engine/datadir.hpp"
 #include "engine/input.hpp"
 #include "engine/log.hpp"
 #include "engine/mapview.hpp"
+#include "engine/mixer.hpp"
+#include "engine/music.hpp"
 #include "engine/pattern.hpp"
 #include "engine/png.hpp"
 #include "engine/scale.hpp"
 #include "engine/script.hpp"
+#include "engine/settings.hpp"
+#include "engine/sfx.hpp"
 #include "engine/shell.hpp"
+#include "engine/smk.hpp"
 #include "engine/viewer.hpp"
 
 #include <SDL.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -34,6 +42,77 @@ std::optional<std::string> ExeDir() {
   }
   buf[n] = '\0';
   return std::filesystem::path(buf).parent_path().string();
+}
+
+std::string ResolveMusicDir(const Options& options) {
+  if (!options.music_dir.empty()) {
+    return options.music_dir;
+  }
+  if (const char* env = std::getenv("BEATDOWN_MUSIC")) {
+    if (env[0] != '\0') {
+      return env;
+    }
+  }
+  const std::string from_cwd = ReadConfFile("beatdown.conf", "music");
+  if (!from_cwd.empty()) {
+    return from_cwd;
+  }
+  if (const std::optional<std::string> exe = ExeDir()) {
+    const std::string from_exe = ReadConfFile(*exe + "/beatdown.conf", "music");
+    if (!from_exe.empty()) {
+      return from_exe;
+    }
+  }
+  return ReadConfFile(ConfigDir() + "/settings.cfg", "music");
+}
+
+void CueMixer(void* user, SfxId id) {
+  if (user != nullptr) {
+    static_cast<Mixer*>(user)->PlaySfx(id);
+  }
+}
+
+std::string StartMovie(SmackerMovie& video, Mixer& mixer, const std::string& path) {
+  const std::string opened = video.Open(path);
+  if (!opened.empty()) {
+    return opened;
+  }
+  bool done = false;
+  const std::string decoded = video.Next(&done);
+  if (!decoded.empty() || done || video.rgba().empty()) {
+    video.Close();
+    return decoded.empty() ? "smacker file has no frames: " + path : decoded;
+  }
+  if (!video.audio().empty() && video.audio_channels() > 0) {
+    const int frames = static_cast<int>(video.audio().size() / static_cast<size_t>(video.audio_channels()));
+    mixer.PushStream(video.audio().data(), frames, video.audio_rate(), video.audio_channels());
+  }
+  mixer.SetMusicPaused(true);
+  Log("video: " + path + " " + std::to_string(video.width()) + "x" + std::to_string(video.height()));
+  return {};
+}
+
+void LogFrameBench(const std::vector<double>& samples) {
+  if (samples.empty()) {
+    return;
+  }
+  double sum = 0;
+  for (double sample : samples) {
+    sum += sample;
+  }
+  std::vector<double> ordered = samples;
+  std::sort(ordered.begin(), ordered.end());
+  int index = static_cast<int>(std::ceil(ordered.size() * 0.95)) - 1;
+  if (index < 0) {
+    index = 0;
+  }
+  if (index >= static_cast<int>(ordered.size())) {
+    index = static_cast<int>(ordered.size()) - 1;
+  }
+  char text[128];
+  std::snprintf(text, sizeof text, "frame bench frames=%d avg=%.2f ms p95=%.2f ms", static_cast<int>(samples.size()),
+                sum / static_cast<double>(samples.size()), ordered[static_cast<size_t>(index)]);
+  Log(text);
 }
 
 std::string LoadBindingsText(const Options& options, std::string* used_path) {
@@ -183,6 +262,26 @@ struct SdlSession {
 } // namespace
 
 int Run(const Options& options) {
+  if (!options.audio_test.empty()) {
+    const std::string error = WriteAudioTest(options.audio_test);
+    if (!error.empty()) {
+      Log(error);
+      return 1;
+    }
+    Log("audio-test: " + options.audio_test);
+    return 0;
+  }
+  if (!options.video_test.empty()) {
+    const int frames = options.frames > 0 ? options.frames : 1;
+    const std::string error = WriteVideoTest(options.video_test, frames, options.screenshot);
+    if (!error.empty()) {
+      Log(error);
+      return 1;
+    }
+    Log("video-test: " + options.video_test + " frames=" + std::to_string(frames));
+    return 0;
+  }
+
   std::string payload;
   if (!options.data_dir.empty()) {
     const DataRoot root = ResolveDataRoot(options.data_dir);
@@ -409,11 +508,17 @@ int Run(const Options& options) {
   if (options.headless && std::getenv("SDL_VIDEODRIVER") == nullptr) {
     SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
   }
+  if (options.headless && std::getenv("SDL_AUDIODRIVER") == nullptr) {
+    SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+  }
 
   SdlSession session;
-  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
-    Log(std::string("SDL_Init failed: ") + SDL_GetError());
-    return 1;
+  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_AUDIO) != 0) {
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
+      Log(std::string("SDL_Init failed: ") + SDL_GetError());
+      return 1;
+    }
+    Log(std::string("audio init failed, continuing without a device: ") + SDL_GetError());
   }
   session.ok = true;
   Log(std::string("video driver: ") + SDL_GetCurrentVideoDriver());
@@ -572,6 +677,30 @@ int Run(const Options& options) {
   }
 
   using clock = std::chrono::steady_clock;
+  const std::string music_dir = ResolveMusicDir(options);
+  Mixer mixer;
+  AudioDevice audio_out;
+  const std::string audio_error = audio_out.Open(mixer);
+  if (!audio_error.empty()) {
+    Log(audio_error + " (missing audio is not fatal)");
+  }
+  maps.SetSfx(&CueMixer, &mixer);
+  MusicSession music;
+  if (!music_dir.empty()) {
+    music.Open(music_dir);
+  }
+  if (!options.headless) {
+    LogSoundBankGap();
+  }
+  SmackerMovie video;
+  bool intro_noted = false;
+  bool ending_tried = false;
+  double video_us = 0;
+  uint32_t music_rng = static_cast<uint32_t>(clock::now().time_since_epoch().count());
+  if (music_rng == 0) {
+    music_rng = 1;
+  }
+  std::vector<double> frame_samples;
   auto previous = clock::now();
   double fps = 0;
   double frame_ms = 0;
@@ -606,7 +735,7 @@ int Run(const Options& options) {
     if (SDL_GetRendererOutputSize(renderer, &output_w, &output_h) != 0 || output_w <= 0 || output_h <= 0) {
       SDL_GetWindowSize(window, &output_w, &output_h);
     }
-    const ScaleResult scale = IntegerScale(output_w, output_h, options.base_w, options.base_h);
+    const ScaleResult scale = ScaleForMode(output_w, output_h, options.base_w, options.base_h, shell.scale_mode());
     if (!logged_scale) {
       Log("logical " + std::to_string(options.base_w) + "x" + std::to_string(options.base_h) + " window " +
           std::to_string(output_w) + "x" + std::to_string(output_h) + " scale " + std::to_string(scale.scale) +
@@ -669,7 +798,14 @@ int Run(const Options& options) {
       LogLines(shell.DrainLog());
     };
 
-    if (osk.open) {
+    if (video.open()) {
+      if (frame_input.Pressed(Action::Confirm) || frame_input.Pressed(Action::Menu)) {
+        Log("video skipped");
+        video.Close();
+        mixer.SetMusicPaused(false);
+        video_us = 0;
+      }
+    } else if (osk.open) {
       Navigate(osk, frame_input.left_x, frame_input.left_y, frame_input, static_cast<float>(dt), nav_hold, nav_dx,
                nav_dy);
       if (frame_input.Pressed(Action::Confirm)) {
@@ -1005,8 +1141,79 @@ int Run(const Options& options) {
       }
     }
     maps.show_fps = shell.show_fps();
+    mixer.SetSfxVolume(shell.sfx_volume());
+    mixer.SetMusicVolume(shell.music_volume());
+    if (!intro_noted && !options.headless && shell.screen == ShellScreen::Main && !maps.active) {
+      intro_noted = true;
+      if (shell.skip_intro()) {
+        Log("intro skipped");
+      } else {
+        // TODO(docs/formats/cpg.md): nichodon.smk is the only named movie.
+        Log("intro: no video filename is specified; nichodon.smk is the ending movie only");
+      }
+    }
+    if (shell.screen == ShellScreen::Ending) {
+      if (!ending_tried && !video.open()) {
+        ending_tried = true;
+        std::string movie_path;
+        if (!payload.empty()) {
+          const DataDirList found = FindFilesNamed(payload, "nichodon.smk");
+          if (found.error.empty() && !found.files.empty()) {
+            const ResolvedPath hit = ResolveDataFile(payload, found.files[0]);
+            if (hit.error.empty()) {
+              movie_path = hit.path;
+            }
+          }
+        }
+        if (movie_path.empty()) {
+          Log("video: nichodon.smk was not found; the ending screen stays up");
+        } else {
+          const std::string started = StartMovie(video, mixer, movie_path);
+          if (!started.empty()) {
+            Log(started);
+          } else {
+            video_us = 0;
+          }
+        }
+      }
+    } else if (!video.open()) {
+      ending_tried = false;
+    }
+    if (video.open()) {
+      mixer.SetMusicPaused(true);
+      video_us += dt * 1000000.0;
+      int steps = 0;
+      while (video.open() && video_us >= video.us_per_frame() && steps < 4) {
+        bool done = false;
+        const std::string advanced = video.Next(&done);
+        video_us -= video.us_per_frame();
+        ++steps;
+        if (!advanced.empty() || done) {
+          if (!advanced.empty()) {
+            Log(advanced);
+          }
+          video.Close();
+          mixer.SetMusicPaused(false);
+          break;
+        }
+        if (!video.audio().empty() && video.audio_channels() > 0) {
+          const int samples = static_cast<int>(video.audio().size() / static_cast<size_t>(video.audio_channels()));
+          mixer.PushStream(video.audio().data(), samples, video.audio_rate(), video.audio_channels());
+        }
+      }
+    } else if (!music_dir.empty()) {
+      mixer.SetMusicPaused(false);
+      if (maps.active && shell.screen == ShellScreen::Hidden) {
+        const uint32_t track = ReadObjectives(maps.renderer().map().settings).cd_track;
+        music.PlayMission(mixer, track, music_rng);
+      } else if (shell.screen != ShellScreen::Hidden) {
+        music.PlayMenu(mixer);
+        music.Poll(mixer);
+      }
+    }
 
     FrameView view;
+    view.show_fps = shell.show_fps();
     view.fps = fps;
     view.frame_ms = frame_ms;
     view.cursor_x = static_cast<int>(std::lround(frame_input.cursor_x));
@@ -1092,6 +1299,9 @@ int Run(const Options& options) {
     if (osk.open && shell.screen != ShellScreen::Hidden) {
       DrawOsk(fb, osk);
     }
+    if (video.open() && !video.rgba().empty()) {
+      BlitInteger(fb, video.rgba().data(), video.width(), video.height());
+    }
     if (!options.anim_time_set) {
       map_time_ms += static_cast<int64_t>(std::llround(dt * 1000.0));
     }
@@ -1106,6 +1316,13 @@ int Run(const Options& options) {
     SDL_RenderCopy(renderer, texture, nullptr, &dest);
     SDL_RenderPresent(renderer);
 
+    if (options.bench_set && frame > 0 && frame_ms > 0) {
+      frame_samples.push_back(frame_ms);
+      if (static_cast<int>(frame_samples.size()) >= options.bench_frames) {
+        LogFrameBench(frame_samples);
+        quit = true;
+      }
+    }
     ++frame;
     if (frame_limit > 0 && frame >= frame_limit) {
       quit = true;

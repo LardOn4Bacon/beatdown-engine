@@ -3,6 +3,7 @@
 #include "engine/campaign.hpp"
 #include "engine/framebuffer.hpp"
 #include "engine/play.hpp"
+#include "engine/settings.hpp"
 
 #include <string>
 #include <vector>
@@ -46,6 +47,10 @@ class Shell {
   void SetName(std::string text);
   const std::string& name() const { return name_; }
   bool show_fps() const { return show_fps_; }
+  int music_volume() const { return settings_.music_volume; }
+  int sfx_volume() const { return settings_.sfx_volume; }
+  bool skip_intro() const { return settings_.skip_intro; }
+  int scale_mode() const { return settings_.scale_mode; }
 
   void Move(int dir);
   void Adjust(int dir);
@@ -87,6 +92,8 @@ class Shell {
   std::vector<Item> Items() const;
   bool OpenBriefing(const std::string& path, int mission, PlayKind kind, ShellScreen back);
   void Save(const Profile& profile);
+  void SaveOptions();
+  void Nudge(int action, int dir);
   void Note(const std::string& line);
 
   std::string root_;
@@ -97,6 +104,7 @@ class Shell {
 
   std::string name_ = "PLAYER";
   bool show_fps_ = true;
+  Settings settings_{};
   int index_ = 0;
   int map_index_ = 0;
   int gangs_ = 2;
