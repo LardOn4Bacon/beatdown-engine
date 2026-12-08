@@ -84,9 +84,10 @@ struct ObjectiveState {
 
 // One fixed step. Most checks run when the clock crosses a 4000 ms boundary
 // (not at t = 0). Reach runs on every step. map-objects.md, 0x4132c0.
-// Order when several are due, which the spec does not sequence: the player's
-// gang with no members is a loss, then eliminate, then kill, then protect
-// (ends without setting the won flag), then reach.
+// On that tick the loss test runs first. An eliminate win on the same tick
+// overwrites it, so a mutual wipe is a win (docs/rules/m1-notes.md). Kill and
+// protect are not reached when the player is already gone and eliminate did
+// not win. Protect ends without setting the won flag. Reach runs after.
 ObjectiveState EvaluateObjectives(const MissionObjectives& objectives, const Roster& roster, const ObjectiveState& prev,
                                   int64_t prev_ms, int64_t now_ms);
 

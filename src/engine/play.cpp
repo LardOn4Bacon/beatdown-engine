@@ -284,7 +284,6 @@ void Playfield::Reset(const MissionMap& map, const Tileset& tiles, const UnitTim
       continue;
     }
     Actor& actor = actors_[static_cast<size_t>(i)];
-    const UnitTimingRow& row = timing_.ForType(unit.type);
     actor.used = true;
     actor.seen = true;
     actor.owner = unit.owner;
@@ -300,10 +299,12 @@ void Playfield::Reset(const MissionMap& map, const Tileset& tiles, const UnitTim
     actor.ammo = unit.ammo;
     actor.atk_bonus = unit.atk_bonus;
     actor.def_bonus = unit.def_bonus;
+    // m1-notes.md: placed hp, max hp, ammo and cash cap are the record.
+    // The type table applies only when a unit is spawned later.
     actor.hp = unit.hp;
-    actor.max_hp = unit.max_hp > 0 ? unit.max_hp : static_cast<int>(row.max_hp);
+    actor.max_hp = unit.max_hp;
     actor.cash = unit.cash;
-    actor.cash_cap = unit.cash_cap != 0 ? unit.cash_cap : static_cast<int>(row.cash_cap);
+    actor.cash_cap = unit.cash_cap;
     actor.running = unit.running != 0;
     actor.selected = actor.player && unit.selected != 0 && unit.state < 0x16 && unit.hp > 0;
     actor.target = -1;
@@ -1054,6 +1055,13 @@ int Playfield::state(int slot) const {
     return 0;
   }
   return actors_[static_cast<size_t>(slot)].state;
+}
+
+int Playfield::frame_of(int slot) const {
+  if (slot < 0 || slot >= static_cast<int>(actors_.size())) {
+    return 0;
+  }
+  return actors_[static_cast<size_t>(slot)].frame;
 }
 
 bool Playfield::slot_seen(int slot) const {

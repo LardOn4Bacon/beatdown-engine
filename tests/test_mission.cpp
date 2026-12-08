@@ -129,12 +129,21 @@ void TestObjectives() {
   const bd::ObjectiveState already = bd::EvaluateObjectives(eliminate, empty_yellow, none, 0, 4000);
   CHECK(already.end == bd::MissionEnd::Win);
 
+  bd::Roster only_red = live;
+  only_red.slots[0].hp = 0;
+  only_red.slots[0].state = 0x17;
+  const bd::ObjectiveState lost = bd::EvaluateObjectives(eliminate, only_red, none, 0, 4000);
+  CHECK(lost.end == bd::MissionEnd::Lose);
+  CHECK(lost.winner == -1);
+
+  // m1-notes.md: both sides gone in one 4 s window is a win. The loss is overwritten.
   bd::Roster dead_player = wiped;
   dead_player.slots[0].hp = 0;
   dead_player.slots[0].state = 0x17;
-  const bd::ObjectiveState lost = bd::EvaluateObjectives(eliminate, dead_player, none, 0, 4000);
-  CHECK(lost.end == bd::MissionEnd::Lose);
-  CHECK(lost.winner == -1);
+  const bd::ObjectiveState mutual = bd::EvaluateObjectives(eliminate, dead_player, none, 0, 4000);
+  CHECK(mutual.end == bd::MissionEnd::Win);
+  CHECK(mutual.winner == 0);
+  CHECK(mutual.wipe_met);
 
   const bd::ObjectiveState early = bd::EvaluateObjectives(eliminate, dead_player, none, 0, 16);
   CHECK(early.end == bd::MissionEnd::Play);

@@ -233,10 +233,10 @@ ObjectiveState EvaluateObjectives(const MissionObjectives& objectives, const Ros
   }
   const bool periodic = prev_ms / kMissionCheckMs != now_ms / kMissionCheckMs;
   if (periodic) {
+    // m1-notes.md: loss is recorded first. A wipe on this same tick overwrites it.
     if (state.gang_alive[kPlayerGang] == 0) {
       state.end = MissionEnd::Lose;
       state.winner = -1;
-      return state;
     }
     state.wipe_met = false;
     if (objectives.eliminate) {
@@ -257,8 +257,13 @@ ObjectiveState EvaluateObjectives(const MissionObjectives& objectives, const Ros
         state.wipe_met = false;
       }
       if (state.wipe_met) {
+        // Overwrites a loss recorded above. A mutual wipe in this window is a win.
         state.winner = kPlayerGang;
+        state.end = MissionEnd::Win;
       }
+    }
+    if (state.end == MissionEnd::Lose) {
+      return state;
     }
     state.kills_dead = 0;
     if (objectives.kill_count == 1 || objectives.kill_count == 2) {

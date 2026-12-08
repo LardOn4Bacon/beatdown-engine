@@ -159,7 +159,9 @@ void TestAiEngages() {
   const bd::Tileset tiles = OpenTiles();
   bd::Playfield play;
   play.Reset(Mission(10, 8, {Man(0, 2, 2, 0, 9, 130), Man(32, 4, 2, 1, 9, 130)}), tiles, bd::ShippedTiming());
-  CHECK(play.computer_gangs() == 3);
+  CHECK(play.computer_gangs() == 4);
+  CHECK(!play.computer_run(0));
+  CHECK(play.computer_run(1));
   Steps(play, 4);
   CHECK(play.order_of(32) == 0x12);
   CHECK(play.state(32) == 3 || play.hp(0) < 130);
@@ -398,6 +400,324 @@ void TestDebugKill() {
   CHECK(!play.DebugKill(32));
 }
 
+void TestRecordHp() {
+  // m1-notes.md section 1. Placed hp and max hp are the record, not the type table.
+  // Table values: Thug 100, Pipeguy 110, Gunman 130. M1 reds are 110/120/120.
+  // Yellows sit at 50-80. Pipeguy cash cap on a record can be 400, table 600.
+  const bd::Tileset tiles = OpenTiles();
+  const bd::UnitTiming timing = bd::ShippedTiming();
+  CHECK(timing.ForType(7).max_hp == 100);
+  CHECK(timing.ForType(8).max_hp == 110);
+  CHECK(timing.ForType(8).cash_cap == 600);
+  CHECK(timing.ForType(9).max_hp == 130);
+  synthetic::SynthUnit red0 = Man(0, 2, 2, 0, 7, 110);
+  red0.cash = 100;
+  red0.cash_cap = 600;
+  synthetic::SynthUnit red1 = Man(1, 3, 2, 0, 7, 120);
+  synthetic::SynthUnit pipe = Man(2, 4, 2, 0, 8, 120);
+  pipe.cash = 390;
+  pipe.cash_cap = 400;
+  synthetic::SynthUnit broke = Man(3, 5, 2, 0, 8, 65);
+  broke.cash = 0;
+  broke.cash_cap = 0;
+  synthetic::SynthUnit raw = Man(4, 6, 2, 0, 7, 80);
+  raw.max_hp = 0;
+  synthetic::SynthUnit yel80 = Man(32, 2, 5, 1, 7, 80);
+  synthetic::SynthUnit yel70 = Man(33, 3, 5, 1, 7, 70);
+  synthetic::SynthUnit yel50 = Man(34, 4, 5, 1, 7, 50);
+  synthetic::SynthUnit gun = Man(35, 5, 5, 1, 9, 70);
+  gun.ammo = 0;
+  gun.max_hp = 70;
+  bd::Playfield play;
+  play.Reset(Mission(12, 8, {red0, red1, pipe, broke, raw, yel80, yel70, yel50, gun}), tiles, timing, false);
+  CHECK(play.hp(0) == 110);
+  CHECK(play.max_hp(0) == 110);
+  CHECK(play.hp(1) == 120);
+  CHECK(play.hp(2) == 120);
+  CHECK(play.max_hp(2) == 120);
+  CHECK(play.hp(32) == 80);
+  CHECK(play.hp(33) == 70);
+  CHECK(play.hp(34) == 50);
+  CHECK(play.hp(35) == 70);
+  CHECK(play.max_hp(35) == 70);
+  CHECK(play.ammo(35) == 0);
+  CHECK(play.hp(4) == 80);
+  CHECK(play.max_hp(4) == 0);
+  play.SelectIds({0});
+  CHECK(play.GiveCash(2));
+  CHECK(play.cash(2) == 400);
+  CHECK(play.cash(0) == 90);
+  CHECK(!play.GiveCash(3));
+  CHECK(play.cash(3) == 0);
+  CHECK(play.cash(0) == 90);
+}
+
+void TestComputerFlag() {
+  // economy.md and m1-notes.md: single-player start sets gangs 1-4, never gang 0.
+  const bd::Tileset tiles = OpenTiles();
+  bd::Playfield play;
+  play.Reset(Mission(6, 4, {Man(0, 1, 1, 0, 7, 110)}), tiles, bd::ShippedTiming());
+  CHECK(!play.computer_run(0));
+  CHECK(play.computer_run(1));
+  CHECK(play.computer_run(2));
+  CHECK(play.computer_run(3));
+  CHECK(play.computer_run(4));
+  CHECK(play.computer_gangs() == 4);
+  bd::Playfield mp;
+  mp.Reset(Mission(6, 4, {Man(0, 1, 1, 0, 7, 110), Man(32, 3, 1, 1, 7, 80)}), tiles, bd::ShippedTiming(), false);
+  CHECK(mp.computer_gangs() == 0);
+  CHECK(!mp.computer_run(0));
+  CHECK(!mp.computer_run(1));
+  CHECK(!mp.computer_run(4));
+  Steps(mp, 20);
+  CHECK(mp.order_of(32) == 0);
+  CHECK(mp.cell_x(32) == 3);
+}
+
+void TestSightAggro() {
+  // ai.md section 3 and m1-notes.md section 3. On sight, 350 px, first slot, idle until then.
+  const bd::Tileset tiles = OpenTiles();
+  const bd::UnitTiming timing = bd::ShippedTiming();
+
+  bd::Playfield near;
+  synthetic::SynthUnit seen = Man(32, 12, 2, 1, 9, 70);
+  seen.ammo = 0;
+  near.Reset(Mission(16, 6, {Man(0, 2, 2, 0, 7, 110), seen}), tiles, timing);
+  CHECK(near.order_of(32) == 0);
+  CHECK(near.state(32) == 0);
+  CHECK(near.ammo(32) == 0);
+  Steps(near, 4);
+  // 10 cells is 330 px. The gunman picks slot 0 and the gang AI sets ammo to 20.
+  CHECK(near.order_of(32) == 0x12);
+  CHECK(near.ammo(32) == 20);
+  CHECK(near.cell_x(32) == 12);
+
+  bd::Playfield far;
+  far.Reset(Mission(18, 6, {Man(0, 2, 2, 0, 7, 110), Man(32, 13, 2, 1, 9, 70)}), tiles, timing);
+  Steps(far, 20);
+  // 11 cells is 363 px, past 350. The yellow stays idle.
+  CHECK(far.order_of(32) == 0);
+  CHECK(far.state(32) == 0);
+  CHECK(far.cell_x(32) == 13);
+  CHECK(far.hp(0) == 110);
+  CHECK(far.ammo(32) == 0);
+
+  bd::Playfield diagonal;
+  diagonal.Reset(Mission(14, 14, {Man(0, 2, 2, 0, 7, 110), Man(32, 10, 10, 1, 7, 80)}), tiles, timing);
+  Steps(diagonal, 20);
+  // 8 cells on each axis is 373 px. A square of 350 px would still see them.
+  CHECK(diagonal.order_of(32) == 0);
+  CHECK(diagonal.cell_x(32) == 10);
+  CHECK(diagonal.cell_y(32) == 10);
+
+  bd::Playfield prefer;
+  synthetic::SynthUnit gun = Man(32, 6, 5, 1, 9, 70);
+  gun.ammo = 0;
+  prefer.Reset(Mission(12, 12, {Man(0, 6, 8, 0, 7, 110), Man(1, 7, 5, 0, 7, 120), gun}), tiles, timing);
+  Steps(prefer, 40);
+  // Slot 0 is 99 px away, slot 1 is 33 px and closer. Scan order picks slot 0.
+  CHECK(prefer.order_of(32) == 0x12);
+  CHECK(prefer.hp(0) < 110);
+  CHECK(prefer.hp(1) == 120);
+
+  bd::Playfield ill_near;
+  ill_near.Reset(Mission(16, 6, {Man(0, 2, 2, 0, 7, 110), Man(32, 11, 2, 1, 3, 80)}), tiles, timing);
+  Steps(ill_near, 4);
+  // 9 cells is 297 px, inside the Illinator's 310.
+  CHECK(ill_near.order_of(32) == 0x12);
+  bd::Playfield ill_far;
+  ill_far.Reset(Mission(16, 6, {Man(0, 2, 2, 0, 7, 110), Man(32, 12, 2, 1, 3, 80)}), tiles, timing);
+  Steps(ill_far, 12);
+  // 10 cells is 330 px. A thug would aggro; an Illinator does not.
+  CHECK(ill_far.order_of(32) == 0);
+  CHECK(ill_far.cell_x(32) == 12);
+
+  bd::Playfield group;
+  group.Reset(Mission(24, 8, {Man(0, 2, 2, 0, 7, 110), Man(32, 20, 2, 1, 7, 80), Man(33, 20, 3, 1, 8, 65),
+                             Man(34, 21, 2, 1, 7, 70)}),
+              tiles, timing);
+  Steps(group, 30);
+  CHECK(group.order_of(32) == 0);
+  CHECK(group.order_of(33) == 0);
+  CHECK(group.order_of(34) == 0);
+  CHECK(group.cell_x(32) == 20);
+  CHECK(group.cell_y(33) == 3);
+  CHECK(group.cell_x(34) == 21);
+  CHECK(group.hp(0) == 110);
+
+  synthetic::SynthUnit patrol = Man(32, 18, 2, 1, 7, 80);
+  patrol.wp_count = 2;
+  patrol.wp_mode = 0;
+  patrol.waypoints[0] = 2 * 200 + 18;
+  patrol.waypoints[1] = 2 * 200 + 16;
+  patrol.waits[0] = 200;
+  patrol.waits[1] = 200;
+  bd::Playfield route;
+  route.Reset(Mission(24, 6, {Man(0, 2, 2, 0, 7, 110), patrol}), tiles, timing);
+  CHECK(route.order_of(32) == 0);
+  CHECK(route.cell_x(32) == 18);
+  Steps(route, 8);
+  CHECK(route.order_of(32) == 0);
+  CHECK(route.cell_x(32) == 18);
+  Steps(route, 40);
+  CHECK(route.order_of(32) == 0);
+  CHECK(route.cell_x(32) < 18);
+  CHECK(route.hp(0) == 110);
+
+  bd::Playfield mates;
+  mates.Reset(Mission(20, 16, {Man(0, 2, 5, 0, 7, 110), Man(32, 12, 5, 1, 7, 80), Man(33, 12, 11, 1, 7, 80)}), tiles,
+              timing);
+  Steps(mates, 8);
+  CHECK(mates.order_of(32) == 0x12);
+  // 198 px from a fighting mate, and 385 px from the player, so the join is the mate rule.
+  CHECK(mates.order_of(33) == 0x12);
+
+  bd::Playfield apart;
+  apart.Reset(Mission(20, 16, {Man(0, 2, 5, 0, 7, 110), Man(32, 12, 5, 1, 7, 80), Man(33, 12, 12, 1, 7, 80)}), tiles,
+              timing);
+  Steps(apart, 8);
+  CHECK(apart.order_of(32) == 0x12);
+  // 231 px from the mate and 402 px from the player. Neither rule wakes this one.
+  CHECK(apart.order_of(33) == 0);
+  CHECK(apart.cell_x(33) == 12);
+
+  bd::Playfield diag_mate;
+  diag_mate.Reset(Mission(20, 16, {Man(0, 2, 5, 0, 7, 110), Man(32, 10, 5, 1, 7, 80), Man(33, 15, 10, 1, 7, 80)}),
+                  tiles, timing);
+  Steps(diag_mate, 8);
+  CHECK(diag_mate.order_of(32) == 0x12);
+  // 165 px on each axis is 233 px. Inside a square of 198, outside the 198 px circle.
+  CHECK(diag_mate.order_of(33) == 0);
+  CHECK(diag_mate.cell_x(33) == 15);
+}
+
+void TestSightWallBlocksAggro() {
+  synthetic::SynthDef open;
+  open.index = 0;
+  open.z = 96;
+  open.flags = 0;
+  open.layers.push_back(synthetic::SynthLayer{0, 0, 0, 4, 2, 0, 0});
+  synthetic::SynthDef wall;
+  wall.index = 1;
+  wall.z = 96;
+  // Sight master plus a +x edge. No movement master, so the cell can still be walked.
+  wall.flags = 0x12;
+  wall.layers.push_back(synthetic::SynthLayer{0, 0, 0, 4, 2, 0, 0});
+  const std::vector<int16_t> ground(8, 1);
+  const auto bytes = synthetic::MakeCti({open, wall}, {synthetic::SynthImage{4, 2, ground}}, nullptr);
+  const bd::Tileset tiles = bd::ParseCti(bytes.data(), bytes.size()).value;
+  synthetic::SynthMap spec;
+  spec.w = 8;
+  spec.h = 6;
+  spec.play.assign(48, 0);
+  spec.play[static_cast<size_t>(2 * 8 + 3)] = 1;
+  synthetic::SynthUnit gun = Man(32, 4, 2, 1, 9, 70);
+  gun.ammo = 0;
+  spec.units = {Man(0, 2, 2, 0, 7, 110), gun};
+  const auto map_bytes = synthetic::MakeMap(spec);
+  bd::Playfield blocked;
+  blocked.Reset(bd::ParseMap(map_bytes.data(), map_bytes.size()).value, tiles, bd::ShippedTiming());
+  Steps(blocked, 30);
+  // 66 px apart, but the sight edge is between them.
+  CHECK(blocked.order_of(32) == 0);
+  CHECK(blocked.ammo(32) == 0);
+  CHECK(blocked.hp(0) == 110);
+  CHECK(blocked.cell_x(32) == 4);
+
+  spec.play[static_cast<size_t>(2 * 8 + 3)] = 0;
+  const auto open_bytes = synthetic::MakeMap(spec);
+  bd::Playfield clear;
+  clear.Reset(bd::ParseMap(open_bytes.data(), open_bytes.size()).value, tiles, bd::ShippedTiming());
+  Steps(clear, 8);
+  CHECK(clear.order_of(32) == 0x12);
+  CHECK(clear.ammo(32) == 20);
+}
+
+void TestIdleRetaliation() {
+  // combat.md 2.1 and m1-notes.md section 6. An idle player swings back once.
+  const bd::Tileset tiles = OpenTiles();
+  const bd::UnitTiming timing = bd::ShippedTiming();
+  bd::Playfield play;
+  play.Reset(Mission(8, 6, {Man(0, 3, 3, 0, 7, 110), Man(32, 4, 3, 1, 7, 6)}), tiles, timing);
+  CHECK(play.order_of(0) == 0);
+  CHECK(play.state(0) == 0);
+  bool swung = false;
+  bool fight_order = false;
+  for (int i = 0; i < 160; ++i) {
+    play.Tick(bd::kSimTickMs);
+    if (play.state(0) == 3) {
+      swung = true;
+    }
+    if (play.order_of(0) == 0x12) {
+      fight_order = true;
+    }
+  }
+  CHECK(swung);
+  CHECK(!fight_order);
+  CHECK(play.order_of(0) == 0);
+  CHECK(play.hp(32) <= 0);
+  CHECK(play.hp(0) < 110);
+  CHECK(play.hp(0) > 0);
+  CHECK(play.state(0) != 3);
+
+  // A unit already walking is not idle, so the same hit does not start a swing.
+  synthetic::SynthUnit walker = Man(0, 3, 3, 0, 12, 50);
+  bd::Playfield moving;
+  moving.Reset(Mission(8, 12, {walker, Man(32, 4, 3, 1, 7, 80)}), tiles, timing);
+  moving.SelectIds({0});
+  CHECK(moving.Order(3, 9, false));
+  CHECK(moving.state(0) == 1);
+  Steps(moving, 60);
+  CHECK(moving.hp(0) < 50);
+  CHECK(moving.hp(32) == 80);
+  CHECK(moving.state(0) != 3);
+  CHECK(moving.order_of(0) == 0);
+}
+
+void TestReclickRestarts() {
+  // combat.md 2.1. Melee stop frame is 3. A click before that is ignored.
+  // A click after it restarts the swing at frame 0, so a second strike lands.
+  const bd::Tileset tiles = OpenTiles();
+  const bd::UnitTiming timing = bd::ShippedTiming();
+  bd::Playfield once;
+  once.Reset(Mission(8, 6, {Man(0, 3, 3, 0, 7, 110), Man(32, 4, 3, 1, 7, 80)}), tiles, timing, false);
+  once.SelectIds({0});
+  CHECK(once.Attack(32));
+  Steps(once, 150);
+  CHECK(once.hp(32) == 74);
+  CHECK(once.hp(0) == 110);
+  CHECK(once.order_of(32) == 0);
+  CHECK(once.state(0) == 0);
+
+  bd::Playfield play;
+  play.Reset(Mission(8, 6, {Man(0, 3, 3, 0, 7, 110), Man(32, 4, 3, 1, 7, 80)}), tiles, timing, false);
+  play.SelectIds({0});
+  CHECK(play.Attack(32));
+  int guard = 0;
+  while (play.state(0) == 3 && play.frame_of(0) < 4 && guard < 80) {
+    if (play.frame_of(0) >= 1 && play.frame_of(0) <= 2) {
+      const int frame = play.frame_of(0);
+      CHECK(!play.Attack(32));
+      CHECK(play.frame_of(0) == frame);
+    }
+    play.Tick(bd::kSimTickMs);
+    ++guard;
+  }
+  CHECK(play.hp(32) == 74);
+  CHECK(play.state(0) == 3);
+  CHECK(play.frame_of(0) >= 4);
+  CHECK(play.Attack(32));
+  CHECK(play.frame_of(0) == 0);
+  CHECK(play.state(0) == 3);
+  guard = 0;
+  while (play.hp(32) == 74 && guard < 80) {
+    play.Tick(bd::kSimTickMs);
+    ++guard;
+  }
+  CHECK(play.hp(32) == 68);
+  CHECK(guard < 80);
+}
+
 void TestDeterminism() {
   const bd::Tileset tiles = OpenTiles();
   const bd::UnitTiming timing = bd::ShippedTiming();
@@ -429,6 +749,12 @@ int TestFight() {
   TestDebugKill();
   TestMultiplayerStands();
   TestDefaultCamera();
+  TestRecordHp();
+  TestComputerFlag();
+  TestSightAggro();
+  TestSightWallBlocksAggro();
+  TestIdleRetaliation();
+  TestReclickRestarts();
   TestDeterminism();
   return g_failed;
 }
