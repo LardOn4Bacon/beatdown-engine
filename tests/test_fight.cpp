@@ -332,6 +332,45 @@ void TestDefaultCamera() {
   CHECK(cam.x != spec.x || cam.y != spec.y);
 }
 
+void TestGroupAttack() {
+  // combat.md section 2: one attack order starts a cycle for every selected
+  // member. The two who are not adjacent must not stay idle.
+  const bd::Tileset tiles = OpenTiles();
+  const bd::UnitTiming timing = bd::ShippedTiming();
+  bd::Playfield melee;
+  melee.Reset(Mission(12, 12, {Man(0, 3, 5, 0, 7, 100), Man(1, 3, 8, 0, 7, 100), Man(2, 7, 5, 0, 7, 100),
+                               Man(32, 4, 5, 1, 7, 200)}),
+              tiles, timing);
+  melee.SelectIds({0, 1, 2});
+  CHECK(melee.selected_count() == 3);
+  CHECK(melee.Attack(32));
+  CHECK(melee.state(0) == 3);
+  CHECK(melee.state(1) == 3);
+  CHECK(melee.state(2) == 3);
+  Steps(melee, 160);
+  CHECK(melee.cell_x(1) != 3 || melee.cell_y(1) != 8);
+  CHECK(melee.cell_x(2) != 7 || melee.cell_y(2) != 5);
+  // One melee hit is 6 (14 attack, 8 defense). A second selected unit has to land one too.
+  CHECK(melee.hp(32) <= 200 - 12);
+
+  synthetic::SynthUnit near = Man(0, 2, 2, 0, 9, 130);
+  synthetic::SynthUnit mid = Man(1, 2, 5, 0, 9, 130);
+  synthetic::SynthUnit far = Man(2, 2, 8, 0, 9, 130);
+  near.ammo = 8;
+  mid.ammo = 8;
+  far.ammo = 8;
+  bd::Playfield guns;
+  guns.Reset(Mission(12, 12, {near, mid, far, Man(32, 6, 2, 1, 10, 100)}), tiles, timing);
+  guns.SelectIds({0, 1, 2});
+  CHECK(guns.Attack(32));
+  CHECK(guns.state(0) == 3);
+  CHECK(guns.state(1) == 3);
+  CHECK(guns.state(2) == 3);
+  Steps(guns, 100);
+  // One bullet is 20. Two of the three selected gunmen have to hit.
+  CHECK(guns.hp(32) <= 100 - 40);
+}
+
 void TestDeterminism() {
   const bd::Tileset tiles = OpenTiles();
   const bd::UnitTiming timing = bd::ShippedTiming();
@@ -359,6 +398,7 @@ int TestFight() {
   TestMeleeClosesDiagonal();
   TestChaseGivesUp();
   TestUnreachableRangedGivesUp();
+  TestGroupAttack();
   TestMultiplayerStands();
   TestDefaultCamera();
   TestDeterminism();

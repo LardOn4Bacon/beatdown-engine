@@ -66,6 +66,7 @@ class Shell {
   // The mission in play just ended. Saves a campaign win immediately.
   void SetResult(MissionEnd end, int tick, int score);
 
+  // Menus do not draw a cursor. Mouse clicks still use the last pointer position.
   void Draw(Framebuffer& fb, int cursor_x, int cursor_y);
 
   PlayKind kind() const { return kind_; }

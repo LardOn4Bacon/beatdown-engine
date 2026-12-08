@@ -627,6 +627,7 @@ int Run(const Options& options) {
     const FrameInput frame_input = input.EndFrame(static_cast<float>(dt));
     auto apply_shell = [&](const ShellCommand& command) {
       if (command.kind == ShellCommand::Kind::Quit) {
+        Log("quit");
         quit = true;
         return;
       }
@@ -943,6 +944,26 @@ int Run(const Options& options) {
       }
     }
 
+    if (drive != nullptr && maps.active && shell.screen == ShellScreen::Hidden) {
+      for (const ScriptOrder& order : drive->TakeOrders()) {
+        if (order.kind == ScriptOrder::Kind::Select) {
+          maps.PlaySelectIds(order.ids);
+          std::string line = "select";
+          for (int id : order.ids) {
+            line += " ";
+            line += std::to_string(id);
+          }
+          Log(line + " count=" + std::to_string(maps.SelectedCount()));
+        } else if (order.kind == ScriptOrder::Kind::Attack) {
+          const int target = order.ids.empty() ? -1 : order.ids.front();
+          const bool sent = maps.PlayAttack(target);
+          Log("attack " + std::to_string(target) + (sent ? " sent" : " idle"));
+        } else if (order.kind == ScriptOrder::Kind::Move) {
+          const bool sent = maps.PlayOrderCell(order.x, order.y);
+          Log("move " + std::to_string(order.x) + "," + std::to_string(order.y) + (sent ? " sent" : " idle"));
+        }
+      }
+    }
     if (maps.active && shell.screen == ShellScreen::Hidden) {
       const int64_t step = (scripted || menu_scripted || options.sim_set)
                                ? kSimTickMs

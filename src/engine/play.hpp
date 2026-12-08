@@ -154,6 +154,8 @@ class Playfield {
   void Click(int world_x, int world_y, bool add);
   void Box(int x0, int y0, int x1, int y1, bool add);
   void Deselect();
+  // Select these slot ids and nothing else. Does not move the camera.
+  void SelectIds(const std::vector<int>& slots);
   int Cycle(int dir);
   void Group(int which, bool assign);
   bool Order(int cell_x, int cell_y, bool queue);

@@ -680,8 +680,8 @@ void Shell::Draw(Framebuffer& fb, int cursor_x, int cursor_y) {
       DrawText(fb, x + 16, iy, items[static_cast<size_t>(i)].label, kInk, 2);
     }
   }
-  fb.FillRect(cursor_x - 2, cursor_y, 5, 1, kInk);
-  fb.FillRect(cursor_x, cursor_y - 2, 1, 5, kInk);
+  (void)cursor_x;
+  (void)cursor_y;
 }
 
 } // namespace bd

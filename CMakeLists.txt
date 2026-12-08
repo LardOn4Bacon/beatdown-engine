@@ -240,6 +240,25 @@ add_test(NAME mission_lose
     lose
     ${CMAKE_CURRENT_BINARY_DIR}/progress-lose.txt
 )
+add_test(NAME group_attack
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/group_attack.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+)
+add_test(NAME menu_quit
+  COMMAND beatdown
+    --headless
+    --data ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    --menu-script ${CMAKE_SOURCE_DIR}/tests/menu_quit.txt
+)
+set_tests_properties(group_attack PROPERTIES
+  DEPENDS gen_fixtures
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+)
+set_tests_properties(menu_quit PROPERTIES
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+  PASS_REGULAR_EXPRESSION "quit"
+)
 add_test(NAME mission_menu
   COMMAND bash ${CMAKE_SOURCE_DIR}/tests/mission_run.sh
     $<TARGET_FILE:beatdown>

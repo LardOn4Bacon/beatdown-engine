@@ -366,27 +366,16 @@ bool Playfield::Attack(int target) {
   if (target < 0 || target >= static_cast<int>(actors_.size()) || !Alive(actors_[static_cast<size_t>(target)])) {
     return false;
   }
-  const Actor& foe = actors_[static_cast<size_t>(target)];
-  const int tx = foe.world_x / kUnitSubcell;
-  const int ty = foe.world_y / kUnitSubcell;
   bool any = false;
   for (int i = 0; i < static_cast<int>(actors_.size()); ++i) {
     Actor& actor = actors_[static_cast<size_t>(i)];
     if (!actor.selected || !Selectable(actor) || actor.attacking) {
       continue;
     }
-    // Melee out of reach paths onto a neighbour, diagonal included, then strikes.
-    // combat.md: frame 0 cancels and paths; the order is still to hit that unit.
-    if (timing_.ForType(actor.type).attack_class == 7 && !MeleeReach(actor, tx, ty)) {
-      actor.closing = target;
-      actor.target = target;
-      actor.target_x = tx;
-      actor.target_y = ty;
-      if (PathToward(i, tx, ty)) {
-        any = true;
-      }
-      continue;
-    }
+    // combat.md section 2: every selected member that is not already attacking
+    // drops its path and starts one attack cycle at the target's cell. There
+    // is no range gate on the player order. A melee unit that is not adjacent
+    // paths on frame 0 (section 6) and strikes when it arrives.
     actor.closing = -1;
     if (BeginAttack(i, target, false)) {
       any = true;
@@ -507,11 +496,18 @@ void Playfield::ActFrame(int slot, int frame) {
     const int ay = actor.world_y / kUnitSubcell;
     const int dx = std::abs(actor.target_x - ax);
     const int dy = std::abs(actor.target_y - ay);
+    // combat.md section 6: not within 1 cell, so the strike is cancelled and
+    // the unit paths next to the target. closing keeps the order so the
+    // strike starts once that cell is reached.
     if (dx > 1 || dy > 1 || MeleeWall(ax, ay, actor.target_x, actor.target_y)) {
+      const int keep = actor.target;
       const int tx = actor.target_x;
       const int ty = actor.target_y;
+      actor.closing = keep;
       CancelAttack(actor);
-      PathToward(slot, tx, ty);
+      if (!PathToward(slot, tx, ty)) {
+        actor.closing = -1;
+      }
       return;
     }
   }

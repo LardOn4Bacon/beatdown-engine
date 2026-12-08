@@ -86,7 +86,15 @@ On a map, X attacks when the cursor is on a living unit that is not in the playe
 
 The menus are controller-driven: main, campaign, continue, skirmish, options, pause (Start), and quit. No menu art is specified, so they are drawn with the engine font. Back opens the on-screen keyboard when a text field is focused. Campaign progress is saved under the XDG data dir (`$XDG_DATA_HOME/beatdown/campaign.progress`, or `$HOME/.local/share/...`), not in the game folder. `BEATDOWN_PROGRESS` overrides that path. Skirmish lists `mp*.map`. The specs do not say how a gang count rewrites a multiplayer map, so the count is recorded and the map's own settings are used. Computer gangs stay off on those maps.
 
-On a map, the left stick moves the cursor. A selects the player's unit under the cursor, and holding A drags a box. Paddle 1 adds to the selection. X attacks an enemy under the cursor, and orders a walk when the cursor is on open ground. A group whose spread is under 133 px keeps its shape. Paddle 2 queues that cell. Y stops. B deselects, and leaves the map when nothing is selected. The shoulders cycle the player's units. The triggers are control groups 1 and 2: hold paddle 1 and pull a trigger to store the selection, pull it alone to recall. `--script` replays timed controller lines (`button`, `axis`, `cursor`) on a fixed 16 ms step. Keyboard and mouse mirror those actions on a desktop.
+On a map, the left stick moves the cursor. A selects the player's unit under the cursor, and holding A drags a box. Paddle 1 adds to the selection. X attacks an enemy under the cursor, and orders a walk when the cursor is on open ground. A group whose spread is under 133 px keeps its shape. Paddle 2 queues that cell. Y stops. B deselects, and leaves the map when nothing is selected. The shoulders cycle the player's units. The triggers are control groups 1 and 2: hold paddle 1 and pull a trigger to store the selection, pull it alone to recall. `--script` replays timed lines on a fixed 16 ms step. `button`, `axis`, and `cursor` are controller input. Three more lines name units and cells directly, so a script does not need the camera, the cursor, or the shoulders (shoulder-cycle recenters the camera and replaces the selection):
+
+```text
+0 select 1,2,3
+0 attack 35
+16 move 10,4
+```
+
+`select` takes map slot ids (the same number as `unit N` in the log) and selects those and nothing else. `attack` orders every selected member to attack that slot. `move` orders the selection to walk to that cell. The camera stays where it is. Keyboard and mouse mirror the controller actions on a desktop.
 
 `--units on` draws each used unit record from `res/alforno.23` in pass 1, before that cell's walls, and adds `blood.csp`, `bloodspt.csp`, and `molotov.csp` when the record asks for them. `--units off` leaves the map bare. The default draws units when those files are present. `--demo` cycles every unit through its actions and directions while the camera controls keep working. `--anim-test` writes one bank as eight directions by six action slots. The frame comes from the unit timing table in `beatdown.exe` when row 0 matches; otherwise the sheet still writes, using placeholder periods. `--anim-time` freezes that clock for a screenshot or the sheet. A missing or unreadable table does not stop a map from loading.
 

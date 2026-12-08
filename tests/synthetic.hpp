@@ -817,6 +817,23 @@ inline std::string WriteFightFixtures(const std::filesystem::path& root) {
   if (const std::string err = WriteText(root / "fight-camera.txt", camera); !err.empty()) {
     return err;
   }
+
+  SynthMap group = open_map("GROUP");
+  SynthUnit g0;
+  SynthUnit g1;
+  SynthUnit g2;
+  SynthUnit foe;
+  put(g0, 0, 3, 5, 0, 7, 100, 100);
+  put(g1, 1, 3, 8, 0, 7, 100, 100);
+  put(g2, 2, 7, 5, 0, 7, 100, 100);
+  put(foe, 32, 4, 5, 1, 7, 200, 200);
+  group.units = {g0, g1, g2, foe};
+  if (const std::string err = WriteBytes(root / "maps" / "group.map", MakeMap(group)); !err.empty()) {
+    return err;
+  }
+  if (const std::string err = WriteText(root / "group.txt", "0 select 0,1,2\n0 attack 32\n"); !err.empty()) {
+    return err;
+  }
   return {};
 }
 

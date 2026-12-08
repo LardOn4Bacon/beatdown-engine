@@ -136,7 +136,9 @@ struct MapSession {
   void PlayClick(int world_x, int world_y, bool add);
   void PlayBox(int x0, int y0, int x1, int y1, bool add);
   void PlayDeselect();
+  void PlaySelectIds(const std::vector<int>& ids) { play_.SelectIds(ids); }
   bool PlayOrderAt(int world_x, int world_y, bool queue, int64_t time_ms);
+  bool PlayOrderCell(int cell_x, int cell_y) { return play_.Order(cell_x, cell_y, false); }
   void PlayStop();
   int PlayCycle(int dir, int view_w, int view_h);
   void PlayGroup(int which, bool assign);

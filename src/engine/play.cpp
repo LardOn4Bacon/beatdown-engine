@@ -418,6 +418,19 @@ void Playfield::Box(int x0, int y0, int x1, int y1, bool add) {
   }
 }
 
+void Playfield::SelectIds(const std::vector<int>& slots) {
+  Deselect();
+  for (int slot : slots) {
+    if (slot < 0 || slot >= static_cast<int>(actors_.size())) {
+      continue;
+    }
+    Actor& actor = actors_[static_cast<size_t>(slot)];
+    if (Selectable(actor)) {
+      actor.selected = true;
+    }
+  }
+}
+
 void Playfield::Deselect() {
   for (Actor& actor : actors_) {
     actor.selected = false;
