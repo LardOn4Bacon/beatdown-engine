@@ -1,0 +1,9 @@
+# Main menu, campaign, briefing, then the mission. Controller only.
+0 button a down
+16 button a up
+32 button dpdown down
+48 button dpdown up
+64 button a down
+80 button a up
+96 button a down
+112 button a up

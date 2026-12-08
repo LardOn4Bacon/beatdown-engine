@@ -343,6 +343,29 @@ void TestScript() {
   CHECK(live.pad().axis[SDL_CONTROLLER_AXIS_LEFTX] == -0.5f);
   CHECK(!bd::Script::Parse("nope\n"));
   CHECK(!bd::Script::Parse("0 key a down\n"));
+
+  const auto orders = bd::Script::Parse("0 select 1,2,3\n0 attack 35\n16 move 10,4\n");
+  CHECK(orders);
+  bd::Script ordered = std::move(orders.value);
+  ordered.AdvanceTo(0);
+  const std::vector<bd::ScriptOrder> first = ordered.TakeOrders();
+  CHECK(first.size() == 2);
+  CHECK(first[0].kind == bd::ScriptOrder::Kind::Select);
+  CHECK(first[0].ids.size() == 3);
+  CHECK(first[0].ids[0] == 1 && first[0].ids[2] == 3);
+  CHECK(first[1].kind == bd::ScriptOrder::Kind::Attack);
+  CHECK(first[1].ids.size() == 1 && first[1].ids[0] == 35);
+  CHECK(!ordered.pad().cursor_set);
+  ordered.AdvanceTo(16);
+  const std::vector<bd::ScriptOrder> second = ordered.TakeOrders();
+  CHECK(second.size() == 1);
+  CHECK(second[0].kind == bd::ScriptOrder::Kind::Move);
+  CHECK(second[0].x == 10 && second[0].y == 4);
+
+  const auto killed = bd::Script::Parse("0 kill 32\n");
+  CHECK(killed);
+  CHECK(killed.value.has_kill());
+  CHECK(!script.value.has_kill());
 }
 
 void TestAimAndPixels() {

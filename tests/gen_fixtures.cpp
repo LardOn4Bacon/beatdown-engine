@@ -27,6 +27,11 @@ int main(int argc, char** argv) {
     std::cerr << fight << '\n';
     return 1;
   }
+  const std::string campaign = synthetic::WriteCampaignFixtures(argv[1]);
+  if (!campaign.empty()) {
+    std::cerr << campaign << '\n';
+    return 1;
+  }
   std::cout << "fixtures: " << argv[1] << '\n';
   return 0;
 }

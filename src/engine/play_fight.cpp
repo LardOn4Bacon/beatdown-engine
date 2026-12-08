@@ -277,6 +277,43 @@ bool Playfield::PathToward(int slot, int cell_x, int cell_y) {
   return false;
 }
 
+bool Playfield::MeleeApproach(const Actor& actor, int tx, int ty, int& dest_x, int& dest_y) const {
+  if (!Occupied(tx, ty, -1)) {
+    dest_x = tx;
+    dest_y = ty;
+    return true;
+  }
+  const int ax = actor.world_x / kUnitSubcell;
+  const int ay = actor.world_y / kUnitSubcell;
+  int best = -1;
+  int best_x = 0;
+  int best_y = 0;
+  for (int dir = 0; dir < 8; ++dir) {
+    const int nx = tx + kDx8[dir];
+    const int ny = ty + kDy8[dir];
+    if (nx < 0 || ny < 0 || nx >= width_ || ny >= height_) {
+      continue;
+    }
+    if (Occupied(nx, ny, -1) || HasMoveBits(FlagsAt(nx, ny), 0x21)) {
+      continue;
+    }
+    const int ddx = nx - ax;
+    const int ddy = ny - ay;
+    const int dist = ddx * ddx + ddy * ddy;
+    if (best < 0 || dist < best) {
+      best = dist;
+      best_x = nx;
+      best_y = ny;
+    }
+  }
+  if (best < 0) {
+    return false;
+  }
+  dest_x = best_x;
+  dest_y = best_y;
+  return true;
+}
+
 bool Playfield::MeleeReach(const Actor& actor, int cell_x, int cell_y) const {
   const int ax = actor.world_x / kUnitSubcell;
   const int ay = actor.world_y / kUnitSubcell;
@@ -367,6 +404,7 @@ bool Playfield::Attack(int target) {
     return false;
   }
   const Actor& foe = actors_[static_cast<size_t>(target)];
+  // The cell is fixed at the moment the order is given. combat.md section 2.1.
   const int tx = foe.world_x / kUnitSubcell;
   const int ty = foe.world_y / kUnitSubcell;
   bool any = false;
@@ -375,24 +413,38 @@ bool Playfield::Attack(int target) {
     if (!actor.selected || !Selectable(actor) || actor.attacking) {
       continue;
     }
-    // Melee out of reach paths onto a neighbour, diagonal included, then strikes.
-    // combat.md: frame 0 cancels and paths; the order is still to hit that unit.
-    if (timing_.ForType(actor.type).attack_class == 7 && !MeleeReach(actor, tx, ty)) {
-      actor.closing = target;
-      actor.target = target;
-      actor.target_x = tx;
-      actor.target_y = ty;
-      if (PathToward(i, tx, ty)) {
-        any = true;
+    if (!actor.path.empty()) {
+      const GridCell& last = actor.path.back();
+      const int ddx = last.x - tx;
+      const int ddy = last.y - ty;
+      // Already walking to within 2 cells of the click. Skip this member.
+      if (ddx * ddx + ddy * ddy < 4) {
+        continue;
       }
-      continue;
     }
     actor.closing = -1;
-    if (BeginAttack(i, target, false)) {
-      any = true;
+    if (!BeginAttack(i, target, false)) {
+      continue;
     }
+    actor.target_x = tx;
+    actor.target_y = ty;
+    any = true;
   }
   return any;
+}
+
+bool Playfield::DebugKill(int slot) {
+  if (slot < 0 || slot >= static_cast<int>(actors_.size())) {
+    return false;
+  }
+  Actor& actor = actors_[static_cast<size_t>(slot)];
+  if (!actor.seen || !actor.used || actor.hp <= 0 || actor.state >= 0x16) {
+    return false;
+  }
+  actor.hp = 0;
+  // Same alive-count update a lethal hit uses. No killer, so no kill tally.
+  CreditKill(-1, slot);
+  return true;
 }
 
 int Playfield::HitAny(int world_x, int world_y) const {
@@ -494,8 +546,11 @@ void Playfield::SpawnShot(int slot, int kind, int length, int flight) {
 void Playfield::ActFrame(int slot, int frame) {
   Actor& actor = actors_[static_cast<size_t>(slot)];
   const int cls = timing_.ForType(actor.type).attack_class;
-  if (frame == 0 && cls >= 1 && cls <= 4 && actor.ammo < AmmoNeed(cls)) {
+  // combat.md 2.1: classes 1-4 check ammo on every think tick of the cycle.
+  if (cls >= 1 && cls <= 4 && actor.ammo < AmmoNeed(cls)) {
     CancelAttack(actor);
+    actor.target_x = 0;
+    actor.target_y = 0;
     return;
   }
   if (StopBefore(cls, frame)) {
@@ -507,11 +562,25 @@ void Playfield::ActFrame(int slot, int frame) {
     const int ay = actor.world_y / kUnitSubcell;
     const int dx = std::abs(actor.target_x - ax);
     const int dy = std::abs(actor.target_y - ay);
+    // combat.md section 6. Not adjacent, or a wall is in the way: walk to the
+    // cell stored at click time (or its nearest free neighbour) and cancel.
+    // A player unit then stands idle. A computer unit still has order 0x12,
+    // so the order handler starts the strike when the walk ends.
     if (dx > 1 || dy > 1 || MeleeWall(ax, ay, actor.target_x, actor.target_y)) {
-      const int tx = actor.target_x;
-      const int ty = actor.target_y;
-      CancelAttack(actor);
-      PathToward(slot, tx, ty);
+      int dest_x = actor.target_x;
+      int dest_y = actor.target_y;
+      if (!MeleeApproach(actor, actor.target_x, actor.target_y, dest_x, dest_y)) {
+        return;
+      }
+      PathToward(slot, dest_x, dest_y);
+      actor.attacking = false;
+      actor.frame = 0;
+      actor.target_x = 0;
+      actor.target_y = 0;
+      actor.closing = -1;
+      if (!actor.stepping && actor.path.empty()) {
+        actor.state = 0;
+      }
       return;
     }
   }
@@ -1022,46 +1091,37 @@ void Playfield::GangAI(int slot) {
   const int cls = timing_.ForType(actor.type).attack_class;
   const int see = cls == 5 ? kIllinatorPx : kShotRangePx;
   if (actor.order == 0x12) {
-    if (actor.target < 0 || !Alive(actors_[static_cast<size_t>(actor.target)])) {
+    // combat.md 2.4: the handler runs when the member is standing. Mid-walk
+    // and mid-cycle do not look at the target.
+    if (actor.state != 0 || actor.stepping || actor.waiting || !actor.path.empty() || actor.attacking) {
+      return;
+    }
+    if (actor.target < 0 || actors_[static_cast<size_t>(actor.target)].hp <= 0) {
       actor.order = 0;
       actor.target = -1;
       actor.attacking = false;
+      actor.chase_hp = -1;
       return;
     }
     const Actor& target = actors_[static_cast<size_t>(actor.target)];
-    // A landed hit means the chase is working, so the 11 tries start over.
-    // An attack that cannot reach does not reset the counter.
-    if (actor.chase_hp >= 0 && target.hp < actor.chase_hp) {
-      actor.path_tries = 0;
-    }
-    actor.chase_hp = target.hp;
-    // Finish the current swing. Counting tries here would reset them every frame.
-    if (actor.attacking || actor.state == 3 || actor.state == 4) {
+    const bool los = !SightBlocked(actor.world_x, actor.world_y, target.world_x, target.world_y);
+    if (AxisRange(actor, target, see) && los) {
+      actor.ammo = 20;
+      BeginAttack(slot, actor.target, true);
       return;
     }
-    // ai.md: after 11 chase tries the order is dropped. A path that fails at
-    // once still counts, and so does another attack that did not hurt them.
-    if (actor.path_tries >= kGangGiveUp) {
+    // Counter starts at 1. Above 10 drops the order before another re-path.
+    if (actor.path_tries > kGangRepathMax) {
       actor.avoid = actor.target;
       actor.order = 0;
       actor.target = -1;
       actor.path_tries = 0;
       actor.chase_hp = -1;
       actor.attacking = false;
-      if (actor.state == 3 || actor.state == 4) {
-        actor.state = 0;
-        actor.frame = 0;
-      }
       return;
     }
-    if (CanStrike(actor, target)) {
-      actor.path_tries += 1;
-      actor.ammo = 20;
-      BeginAttack(slot, actor.target, true);
-    } else if (actor.path.empty() && !actor.stepping && !actor.waiting) {
-      actor.path_tries += 1;
-      PathToward(slot, target.world_x / kUnitSubcell, target.world_y / kUnitSubcell);
-    }
+    actor.path_tries += 1;
+    PathToward(slot, target.world_x / kUnitSubcell, target.world_y / kUnitSubcell);
     return;
   }
   if (actor.order != 0) {
@@ -1111,18 +1171,15 @@ void Playfield::GangAI(int slot) {
     actor.ammo = 20;
     actor.target = pick;
     actor.order = 0x12;
-    actor.path_tries = 0;
+    // 0x40ca30 resets the retry counter to 1 when the order is given.
+    actor.path_tries = 1;
     actor.chase_hp = actors_[static_cast<size_t>(pick)].hp;
-    if (actor.stepping) {
-      CloseIn(slot);
+    const Actor& target = actors_[static_cast<size_t>(pick)];
+    const bool los = !SightBlocked(actor.world_x, actor.world_y, target.world_x, target.world_y);
+    if (AxisRange(actor, target, see) && los && !actor.stepping) {
+      BeginAttack(slot, pick, true);
     } else {
-      const Actor& target = actors_[static_cast<size_t>(pick)];
-      if (CanStrike(actor, target)) {
-        BeginAttack(slot, pick, true);
-      } else {
-        actor.path_tries = 1;
-        PathToward(slot, target.world_x / kUnitSubcell, target.world_y / kUnitSubcell);
-      }
+      PathToward(slot, target.world_x / kUnitSubcell, target.world_y / kUnitSubcell);
     }
     return;
   }

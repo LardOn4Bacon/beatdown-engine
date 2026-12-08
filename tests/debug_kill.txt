@@ -1,0 +1,2 @@
+# Test-only. Requires --headless and --script.
+0 kill 32

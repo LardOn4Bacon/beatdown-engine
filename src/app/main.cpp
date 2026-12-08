@@ -17,6 +17,7 @@ void PrintUsage() {
       << "                [--bench N] [--units on|off] [--demo] [--anim-time MS]\n"
       << "                [--anim-test FILE] [--anim-bank N] [--script FILE]\n"
       << "                [--sim-ticks N] [--debug-log N]\n"
+      << "                [--mission NAME] [--menu-script FILE]\n"
       << "\n"
       << "Point --data at a folder of Beatdown files you legally own. The folder may be\n"
       << "the game root or Program_Executable_Files. --viewer browses palettes and sprites.\n"
@@ -30,7 +31,9 @@ void PrintUsage() {
       << "          --data DIR --anim-test OUT --anim-bank N --anim-time MS\n"
       << "          --map PATH --units on --headless --script FILE --screenshot OUT\n"
       << "          --map PATH --units on --headless --sim-ticks N --screenshot OUT\n"
-      << "          --map PATH --headless --debug-log N --sim-ticks N\n";
+      << "          --map PATH --headless --debug-log N --sim-ticks N\n"
+      << "          --data DIR --mission NAME --headless --sim-ticks N\n"
+      << "          --data DIR --menu-script FILE --headless\n";
 }
 
 bool ParseCamera(const std::string& text, int& x, int& y) {
@@ -190,6 +193,10 @@ int main(int argc, char** argv) {
       options.bindings_path = need("--bindings");
     } else if (arg == "--script") {
       options.script = need("--script");
+    } else if (arg == "--menu-script") {
+      options.menu_script = need("--menu-script");
+    } else if (arg == "--mission") {
+      options.mission = need("--mission");
     } else if (arg == "--sim-ticks") {
       const std::string value = need("--sim-ticks");
       char* end = nullptr;
@@ -223,20 +230,29 @@ int main(int argc, char** argv) {
     PrintUsage();
     return 2;
   }
-  if (options.viewer && !options.map.empty()) {
-    bd::Log("--viewer and --map are separate modes");
+  if (options.viewer && (!options.map.empty() || !options.mission.empty())) {
+    bd::Log("--viewer is separate from --map and --mission");
     PrintUsage();
     return 2;
   }
-  if ((options.camera_set || !options.overview.empty() || options.bench_set || options.overview_scale > 0 ||
-       options.sim_set || options.debug_every > 0) &&
-      options.map.empty()) {
-    bd::Log("--camera, --overview, --overview-scale, --bench, --sim-ticks, and --debug-log require --map");
+  if (!options.map.empty() && !options.mission.empty()) {
+    bd::Log("--map and --mission are separate modes");
     PrintUsage();
     return 2;
   }
-  if ((options.units != bd::UnitMode::Auto || options.demo) && options.map.empty()) {
-    bd::Log("--units and --demo require --map");
+  if ((!options.overview.empty() || options.bench_set || options.overview_scale > 0) && options.map.empty()) {
+    bd::Log("--overview, --overview-scale, and --bench require --map");
+    PrintUsage();
+    return 2;
+  }
+  if ((options.camera_set || options.sim_set || options.debug_every > 0) && options.map.empty() &&
+      options.mission.empty()) {
+    bd::Log("--camera, --sim-ticks, and --debug-log require --map or --mission");
+    PrintUsage();
+    return 2;
+  }
+  if ((options.units != bd::UnitMode::Auto || options.demo) && options.map.empty() && options.mission.empty()) {
+    bd::Log("--units and --demo require --map or --mission");
     PrintUsage();
     return 2;
   }

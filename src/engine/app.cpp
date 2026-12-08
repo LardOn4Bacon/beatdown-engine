@@ -8,6 +8,7 @@
 #include "engine/png.hpp"
 #include "engine/scale.hpp"
 #include "engine/script.hpp"
+#include "engine/shell.hpp"
 #include "engine/viewer.hpp"
 
 #include <SDL.h>
@@ -142,6 +143,24 @@ struct HoldAxis {
   }
 };
 
+void LogLines(const std::string& block) {
+  size_t at = 0;
+  while (at < block.size()) {
+    size_t end = block.find('\n', at);
+    if (end == std::string::npos) {
+      end = block.size();
+    }
+    const std::string line = block.substr(at, end - at);
+    if (!line.empty()) {
+      Log(line);
+    }
+    if (end >= block.size()) {
+      break;
+    }
+    at = end + 1;
+  }
+}
+
 int AxisDir(bool negative, bool positive) {
   if (positive) {
     return 1;
@@ -262,6 +281,25 @@ int Run(const Options& options) {
     Log("anim-test: " + options.anim_test + " " + std::to_string(anim_sheet.value.width) + "x" +
         std::to_string(anim_sheet.value.height) + " " + anim_sheet.value.label);
   }
+  Shell shell;
+  shell.Attach(payload);
+  maps.show_fps = shell.show_fps();
+  MissionWatch watch;
+  bool watching = false;
+  LogLines(shell.DrainLog());
+  auto arm_map = [&](const std::string& path, PlayKind kind, int mission, bool grade) {
+    shell.Arm(kind, mission, path);
+    watching = false;
+    if (grade) {
+      watch.Reset(maps.renderer().map(), path);
+      LogLines(watch.load_log());
+      watching = true;
+    }
+    if (options.debug_every > 0) {
+      maps.SetDebugEvery(options.debug_every);
+    }
+  };
+
   if (!options.map.empty()) {
     const std::string map_error =
         maps.OpenPath(options.map, options.base_w, options.base_h, options.camera_set,
@@ -270,6 +308,37 @@ int Run(const Options& options) {
       Log(map_error);
       return 1;
     }
+    arm_map(options.map, PlayKind::Direct, 0, false);
+  }
+  if (!options.mission.empty()) {
+    if (payload.empty()) {
+      Log("--mission needs --data");
+      return 1;
+    }
+    const ShellCommand mission = shell.ResolveMission(options.mission);
+    if (mission.kind != ShellCommand::Kind::StartMission || mission.path.empty() || mission.path == kCampaignMiss) {
+      Log("mission not found: " + options.mission);
+      LogLines(shell.DrainLog());
+      return 1;
+    }
+    const std::string map_error =
+        maps.OpenPath(mission.path, options.base_w, options.base_h, options.camera_set,
+                      MapCamera{options.camera_x, options.camera_y});
+    if (!map_error.empty()) {
+      Log(map_error);
+      return 1;
+    }
+    const PlayKind kind = mission.mission > 0 && !mission.multiplayer
+                              ? PlayKind::Campaign
+                              : (mission.multiplayer ? PlayKind::Skirmish : PlayKind::Direct);
+    const int number = kind == PlayKind::Campaign ? mission.mission : 0;
+    arm_map(mission.path, kind, number, true);
+  }
+  if (options.viewer || maps.active) {
+    shell.screen = ShellScreen::Hidden;
+  } else {
+    shell.Show(ShellScreen::Main);
+    LogLines(shell.DrainLog());
   }
 
   int code = 0;
@@ -408,6 +477,8 @@ int Run(const Options& options) {
 
   Script script;
   bool scripted = false;
+  Script menu_script;
+  bool menu_scripted = false;
   if (!options.script.empty()) {
     std::ifstream script_in(options.script);
     if (!script_in) {
@@ -425,6 +496,34 @@ int Run(const Options& options) {
     scripted = true;
     Log("script: " + options.script + " events " + std::to_string(script.event_count()) + " end " +
         std::to_string(script.end_ms()) + "ms");
+  }
+  if (!options.menu_script.empty()) {
+    std::ifstream menu_in(options.menu_script);
+    if (!menu_in) {
+      Log("menu script file not found: " + options.menu_script);
+      return 1;
+    }
+    std::ostringstream menu_text;
+    menu_text << menu_in.rdbuf();
+    auto parsed_menu = Script::Parse(menu_text.str());
+    if (!parsed_menu) {
+      Log(parsed_menu.error);
+      return 1;
+    }
+    menu_script = std::move(parsed_menu.value);
+    menu_scripted = true;
+    Log("menu script: " + options.menu_script + " events " + std::to_string(menu_script.event_count()) + " end " +
+        std::to_string(menu_script.end_ms()) + "ms");
+  }
+  // kill is a test verb. It is not a player order and is refused outside a
+  // headless --script run. A menu script is not that channel.
+  if (menu_scripted && menu_script.has_kill()) {
+    Log("kill is only valid with --headless and --script");
+    return 1;
+  }
+  if (scripted && script.has_kill() && !options.headless) {
+    Log("kill is only valid with --headless and --script");
+    return 1;
   }
 
   Framebuffer fb(options.base_w, options.base_h);
@@ -453,11 +552,17 @@ int Run(const Options& options) {
     frame_limit = 1;
   }
   int64_t script_clock = 0;
-  if (scripted) {
-    const int script_frames = static_cast<int>(script.end_ms() / kSimTickMs) + 1;
+  auto extend_script = [&](const Script& played) {
+    const int script_frames = static_cast<int>(played.end_ms() / kSimTickMs) + 1;
     if (script_frames > frame_limit) {
       frame_limit = script_frames;
     }
+  };
+  if (scripted) {
+    extend_script(script);
+  }
+  if (menu_scripted) {
+    extend_script(menu_script);
   }
   if (options.sim_set) {
     frame_limit = options.sim_ticks;
@@ -472,12 +577,13 @@ int Run(const Options& options) {
   double frame_ms = 0;
   int frame = 0;
   bool quit = false;
+  bool name_osk = false;
 
   while (!quit) {
     const auto now = clock::now();
     double dt = std::chrono::duration<double>(now - previous).count();
     previous = now;
-    if (scripted || options.sim_set) {
+    if (scripted || menu_scripted || options.sim_set) {
       dt = static_cast<double>(kSimTickMs) / 1000.0;
     } else if (dt > 0.25) {
       dt = 0.25;
@@ -510,13 +616,58 @@ int Run(const Options& options) {
     }
     input.SetViewport(scale);
 
-    const bool ui = osk.open || menu.open || viewer.open || maps.listing;
+    const bool shell_up = shell.screen != ShellScreen::Hidden;
+    const bool ui = osk.open || menu.open || viewer.open || maps.listing || shell_up;
     input.SetCursorEnabled(!ui);
-    if (scripted) {
-      script.AdvanceTo(script_clock);
-      input.SetScriptPad(script.pad());
+    const bool playing = maps.active && shell.screen == ShellScreen::Hidden;
+    Script* drive = nullptr;
+    if (shell_up && menu_scripted) {
+      drive = &menu_script;
+    } else if (playing && scripted) {
+      drive = &script;
+    } else if (scripted) {
+      drive = &script;
+    } else if (menu_scripted) {
+      drive = &menu_script;
+    }
+    if (drive != nullptr) {
+      drive->AdvanceTo(script_clock);
+      input.SetScriptPad(drive->pad());
     }
     const FrameInput frame_input = input.EndFrame(static_cast<float>(dt));
+    auto apply_shell = [&](const ShellCommand& command) {
+      if (command.kind == ShellCommand::Kind::Quit) {
+        Log("quit");
+        quit = true;
+        return;
+      }
+      if (command.kind == ShellCommand::Kind::OpenViewer) {
+        if (load_viewer()) {
+          viewer.open = true;
+          shell.OnViewer();
+        }
+        return;
+      }
+      if (command.kind == ShellCommand::Kind::CloseMission) {
+        maps.Close();
+        watching = false;
+      }
+      if (command.kind == ShellCommand::Kind::StartMission) {
+        const std::string opened = maps.OpenPath(command.path, options.base_w, options.base_h, false, {});
+        if (!opened.empty()) {
+          Log(opened);
+          LogLines(shell.DrainLog());
+          return;
+        }
+        const PlayKind kind = command.mission > 0 && !command.multiplayer
+                                  ? PlayKind::Campaign
+                                  : (command.multiplayer ? PlayKind::Skirmish : shell.kind());
+        const int number = kind == PlayKind::Campaign ? command.mission : 0;
+        arm_map(command.path, kind, number, true);
+        shell.OnStarted();
+      }
+      LogLines(shell.DrainLog());
+    };
 
     if (osk.open) {
       Navigate(osk, frame_input.left_x, frame_input.left_y, frame_input, static_cast<float>(dt), nav_hold, nav_dx,
@@ -530,6 +681,67 @@ int Run(const Options& options) {
       if (frame_input.Pressed(Action::Menu) || frame_input.Pressed(Action::Osk)) {
         osk.Close();
       }
+      if (!osk.open && name_osk) {
+        shell.SetName(osk.text);
+        name_osk = false;
+      }
+    } else if (shell.screen != ShellScreen::Hidden) {
+      int dir = 0;
+      if (frame_input.Pressed(Action::CameraUp) || frame_input.left_y < -0.5f) {
+        dir = -1;
+      } else if (frame_input.Pressed(Action::CameraDown) || frame_input.left_y > 0.5f) {
+        dir = 1;
+      }
+      if (dir == 0) {
+        nav_hold = 0.f;
+        nav_dy = 0;
+      } else if (dir != nav_dy || nav_hold >= 0.18f) {
+        shell.Move(dir);
+        nav_dy = dir;
+        nav_hold = 0.f;
+      } else {
+        nav_hold += static_cast<float>(dt);
+      }
+      int side = 0;
+      if (frame_input.Pressed(Action::CameraLeft) || frame_input.left_x < -0.5f) {
+        side = -1;
+      } else if (frame_input.Pressed(Action::CameraRight) || frame_input.left_x > 0.5f) {
+        side = 1;
+      }
+      if (side != 0 && (side != nav_dx || nav_hold >= 0.18f)) {
+        shell.Adjust(side);
+        nav_dx = side;
+      } else if (side == 0) {
+        nav_dx = 0;
+      }
+      if (frame_input.Pressed(Action::Osk) && shell.TextField()) {
+        osk.text = shell.name();
+        osk.col = 0;
+        osk.row = 0;
+        osk.open = true;
+        name_osk = true;
+      }
+      if (frame_input.Pressed(Action::Confirm)) {
+        const Uint32 buttons = SDL_GetMouseState(nullptr, nullptr);
+        const bool mouse = (buttons & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0;
+        if (mouse) {
+          const int hit = shell.Hit(static_cast<int>(std::lround(frame_input.cursor_x)),
+                                    static_cast<int>(std::lround(frame_input.cursor_y)));
+          if (hit >= 0) {
+            shell.SetIndex(hit);
+            apply_shell(shell.Confirm());
+          }
+        } else {
+          apply_shell(shell.Confirm());
+        }
+      }
+      if (frame_input.Pressed(Action::Cancel)) {
+        apply_shell(shell.Cancel());
+      }
+      if (frame_input.Pressed(Action::Menu)) {
+        apply_shell(shell.PauseKey());
+      }
+      LogLines(shell.DrainLog());
     } else if (menu.open) {
       int dir = 0;
       if (frame_input.Pressed(Action::CameraUp) || frame_input.left_y < -0.5f) {
@@ -605,6 +817,10 @@ int Run(const Options& options) {
       viewer.Handle(viewer_input);
       if (frame_input.Pressed(Action::Cancel)) {
         viewer.open = false;
+        if (options.map.empty() && options.mission.empty()) {
+          shell.Show(ShellScreen::Main);
+          LogLines(shell.DrainLog());
+        }
       }
       if (frame_input.Pressed(Action::Menu)) {
         menu.open = true;
@@ -674,8 +890,7 @@ int Run(const Options& options) {
         maps.debug = !maps.debug;
       }
       if (frame_input.Pressed(Action::Menu)) {
-        menu.open = true;
-        menu.index = 0;
+        apply_shell(shell.PauseKey());
       }
       if (frame_input.Pressed(Action::Cancel)) {
         if (dragging || boxing || maps.SelectedCount() > 0) {
@@ -739,10 +954,57 @@ int Run(const Options& options) {
       }
     }
 
-    if (maps.active) {
-      const int64_t step = (scripted || options.sim_set) ? kSimTickMs : static_cast<int64_t>(std::llround(dt * 1000.0));
-      maps.PlayTick(step);
+    if (drive != nullptr && maps.active && shell.screen == ShellScreen::Hidden) {
+      for (const ScriptOrder& order : drive->TakeOrders()) {
+        if (order.kind == ScriptOrder::Kind::Select) {
+          maps.PlaySelectIds(order.ids);
+          std::string line = "select";
+          for (int id : order.ids) {
+            line += " ";
+            line += std::to_string(id);
+          }
+          Log(line + " count=" + std::to_string(maps.SelectedCount()));
+        } else if (order.kind == ScriptOrder::Kind::Attack) {
+          const int target = order.ids.empty() ? -1 : order.ids.front();
+          const bool sent = maps.PlayAttack(target);
+          Log("attack " + std::to_string(target) + (sent ? " sent" : " idle"));
+        } else if (order.kind == ScriptOrder::Kind::Move) {
+          const bool sent = maps.PlayOrderCell(order.x, order.y);
+          Log("move " + std::to_string(order.x) + "," + std::to_string(order.y) + (sent ? " sent" : " idle"));
+        } else if (order.kind == ScriptOrder::Kind::Kill) {
+          if (!options.headless || options.script.empty() || drive != &script) {
+            Log("kill is only valid with --headless and --script");
+            code = 1;
+            quit = true;
+            break;
+          }
+          const int id = order.ids.empty() ? -1 : order.ids.front();
+          if (!maps.PlayDebugKill(id)) {
+            Log("kill " + std::to_string(id) + " failed");
+            code = 1;
+            quit = true;
+            break;
+          }
+          Log("debug kill " + std::to_string(id));
+        }
+      }
     }
+    if (maps.active && shell.screen == ShellScreen::Hidden) {
+      const int64_t step = (scripted || menu_scripted || options.sim_set)
+                               ? kSimTickMs
+                               : static_cast<int64_t>(std::llround(dt * 1000.0));
+      const int64_t before = maps.play().now();
+      maps.PlayTick(step);
+      if (watching) {
+        const std::string note = watch.Step(RosterFromPlay(maps.play()), before, maps.play().now());
+        LogLines(note);
+        if (watch.ended()) {
+          shell.SetResult(watch.state().end, watch.state().tick, maps.play().score(kPlayerOwner));
+          LogLines(shell.DrainLog());
+        }
+      }
+    }
+    maps.show_fps = shell.show_fps();
 
     FrameView view;
     view.fps = fps;
@@ -769,7 +1031,7 @@ int Run(const Options& options) {
       if (!options.anim_time_set) {
         map_time_ms += static_cast<int64_t>(std::llround(dt * 1000.0));
       }
-      if (scripted || options.sim_set) {
+      if (scripted || menu_scripted || options.sim_set) {
         script_clock += kSimTickMs;
       }
       ++frame;
@@ -778,7 +1040,11 @@ int Run(const Options& options) {
       }
       continue;
     }
-    if (maps.active && !(view.osk && view.osk->open) && !viewer.open) {
+    const bool shell_overlay = shell.screen == ShellScreen::Pause || shell.screen == ShellScreen::Result;
+    const bool shell_full = shell.screen != ShellScreen::Hidden && !shell_overlay;
+    if (shell_full) {
+      shell.Draw(fb, view.cursor_x, view.cursor_y);
+    } else if (maps.active && !(view.osk && view.osk->open) && !viewer.open) {
       const auto paint_start = clock::now();
       int box_x0 = anchor_x;
       int box_y0 = anchor_y;
@@ -800,13 +1066,16 @@ int Run(const Options& options) {
           quit = true;
         }
       }
+      if (shell_overlay) {
+        shell.Draw(fb, view.cursor_x, view.cursor_y);
+      }
       if (menu.open) {
         DrawMenu(fb, menu);
       }
       if (maps.listing) {
         DrawMapList(fb, maps.names, maps.list_index);
       }
-    } else if (viewer.open && !(view.osk && view.osk->open)) {
+    } else if (viewer.open && !(view.osk && view.osk->open) && !shell_full) {
       viewer.Draw(fb);
       if (menu.open) {
         DrawMenu(fb, menu);
@@ -820,10 +1089,13 @@ int Run(const Options& options) {
         DrawMapList(fb, maps.names, maps.list_index);
       }
     }
+    if (osk.open && shell.screen != ShellScreen::Hidden) {
+      DrawOsk(fb, osk);
+    }
     if (!options.anim_time_set) {
       map_time_ms += static_cast<int64_t>(std::llround(dt * 1000.0));
     }
-    if (scripted || options.sim_set) {
+    if (scripted || menu_scripted || options.sim_set) {
       script_clock += kSimTickMs;
     }
 
@@ -838,6 +1110,10 @@ int Run(const Options& options) {
     if (frame_limit > 0 && frame >= frame_limit) {
       quit = true;
     }
+  }
+
+  if (watching) {
+    LogLines(watch.FinalLine());
   }
 
   if (options.sim_set && maps.active) {

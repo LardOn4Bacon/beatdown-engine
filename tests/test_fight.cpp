@@ -221,17 +221,20 @@ void TestMeleeClosesDiagonal() {
   CHECK(play.Attack(32));
   const int before = play.hp(32);
   Steps(play, 120);
-  CHECK(play.hp(32) < before);
+  // combat.md section 6: a player melee unit walks to the nearest free
+  // neighbour and then stands idle. It does not strike.
+  CHECK(play.hp(32) == before);
+  CHECK(play.state(0) == 0);
   const int dx = std::abs(play.cell_x(0) - 3);
   const int dy = std::abs(play.cell_y(0) - 3);
   CHECK(dx <= 1);
   CHECK(dy <= 1);
   CHECK(dx == 1);
   CHECK(dy == 1);
-  CHECK(play.score(0) == 600);
+  CHECK(play.score(0) == 100);
   const std::string line = play.DebugLine(0);
   CHECK(line.find("cash ") != std::string::npos);
-  CHECK(line.find("score 600") != std::string::npos);
+  CHECK(line.find("score 100") != std::string::npos);
   CHECK(play.DebugLine(32).find("cash ") != std::string::npos);
 }
 
@@ -249,16 +252,16 @@ void TestChaseGivesUp() {
   const std::vector<int16_t> ground(8, 1);
   const auto bytes = synthetic::MakeCti({open, wall}, {synthetic::SynthImage{4, 2, ground}}, nullptr);
   const bd::Tileset tiles = bd::ParseCti(bytes.data(), bytes.size()).value;
-  std::vector<uint16_t> play(6 * 3, 0);
-  for (int y = 0; y < 3; ++y) {
-    play[static_cast<size_t>(y * 6 + 2)] = 1;
-    play[static_cast<size_t>(y * 6 + 3)] = 1;
-  }
   synthetic::SynthMap spec;
-  spec.w = 6;
+  spec.w = 16;
   spec.h = 3;
-  spec.play = play;
-  spec.units = {Man(0, 4, 1, 0, 0, 120), Man(32, 1, 1, 1, 8, 110)};
+  spec.play.assign(16 * 3, 0);
+  for (int y = 0; y < 3; ++y) {
+    spec.play[static_cast<size_t>(y * 16 + 2)] = 1;
+    spec.play[static_cast<size_t>(y * 16 + 3)] = 1;
+  }
+  // 13 cells is 429 px, past the 350 px repeat, so the order re-paths and drops.
+  spec.units = {Man(0, 14, 1, 0, 0, 120), Man(32, 1, 1, 1, 8, 110)};
   const auto map_bytes = synthetic::MakeMap(spec);
   bd::Playfield field;
   field.Reset(bd::ParseMap(map_bytes.data(), map_bytes.size()).value, tiles, bd::ShippedTiming());
@@ -283,16 +286,17 @@ void TestUnreachableRangedGivesUp() {
   const std::vector<int16_t> ground(8, 1);
   const auto bytes = synthetic::MakeCti({open, wall}, {synthetic::SynthImage{4, 2, ground}}, nullptr);
   const bd::Tileset tiles = bd::ParseCti(bytes.data(), bytes.size()).value;
-  std::vector<uint16_t> cells(8 * 3, 0);
+  std::vector<uint16_t> cells(16 * 3, 0);
   for (int y = 0; y < 3; ++y) {
-    cells[static_cast<size_t>(y * 8 + 3)] = 1;
+    cells[static_cast<size_t>(y * 16 + 2)] = 1;
+    cells[static_cast<size_t>(y * 16 + 3)] = 1;
   }
   synthetic::SynthMap spec;
-  spec.w = 8;
+  spec.w = 16;
   spec.h = 3;
   spec.play = cells;
-  // Shredda, class 6. Flame is 90 px. Four cells is 132 px, so the burst cannot land.
-  spec.units = {Man(0, 5, 1, 0, 0, 120), Man(35, 1, 1, 1, 6, 80)};
+  // 13 cells is past 350 px, and the wall blocks the walk, so the 10 re-paths run out.
+  spec.units = {Man(0, 14, 1, 0, 0, 120), Man(35, 1, 1, 1, 6, 80)};
   const auto map_bytes = synthetic::MakeMap(spec);
   bd::Playfield field;
   field.Reset(bd::ParseMap(map_bytes.data(), map_bytes.size()).value, tiles, bd::ShippedTiming());
@@ -332,6 +336,68 @@ void TestDefaultCamera() {
   CHECK(cam.x != spec.x || cam.y != spec.y);
 }
 
+void TestGroupAttack() {
+  // combat.md 2.4: every selected member gets the same cell. Melee members who
+  // are not adjacent walk there and then stand idle. They do not strike.
+  const bd::Tileset tiles = OpenTiles();
+  const bd::UnitTiming timing = bd::ShippedTiming();
+  bd::Playfield melee;
+  // Rival AI off, so the target does not hit back and restart a player cycle.
+  melee.Reset(Mission(12, 12, {Man(0, 3, 5, 0, 7, 100), Man(1, 3, 8, 0, 7, 100), Man(2, 7, 5, 0, 7, 100),
+                               Man(32, 4, 5, 1, 10, 200)}),
+              tiles, timing, false);
+  melee.SelectIds({0, 1, 2});
+  CHECK(melee.selected_count() == 3);
+  CHECK(melee.Attack(32));
+  CHECK(melee.state(0) == 3);
+  CHECK(melee.state(1) == 3);
+  CHECK(melee.state(2) == 3);
+  Steps(melee, 200);
+  CHECK(melee.cell_x(1) != 3 || melee.cell_y(1) != 8);
+  CHECK(melee.cell_x(2) != 7 || melee.cell_y(2) != 5);
+  CHECK(melee.state(1) == 0);
+  CHECK(melee.state(2) == 0);
+  // Only the adjacent thug swings once. Type 10 has defense 0, so the hit is 14.
+  CHECK(melee.hp(32) == 200 - 14);
+  CHECK(melee.state(0) == 0);
+
+  synthetic::SynthUnit near = Man(0, 2, 2, 0, 9, 130);
+  synthetic::SynthUnit mid = Man(1, 2, 5, 0, 9, 130);
+  synthetic::SynthUnit far = Man(2, 2, 8, 0, 9, 130);
+  near.ammo = 8;
+  mid.ammo = 8;
+  far.ammo = 8;
+  bd::Playfield guns;
+  guns.Reset(Mission(12, 12, {near, mid, far, Man(32, 6, 2, 1, 10, 100)}), tiles, timing, false);
+  guns.SelectIds({0, 1, 2});
+  CHECK(guns.Attack(32));
+  CHECK(guns.state(0) == 3);
+  CHECK(guns.state(1) == 3);
+  CHECK(guns.state(2) == 3);
+  Steps(guns, 120);
+  // One cycle, one bullet of 20 from each gunman. The order does not repeat.
+  CHECK(guns.hp(32) == 100 - 60);
+  CHECK(guns.ammo(0) == 7);
+  CHECK(guns.ammo(1) == 7);
+  CHECK(guns.ammo(2) == 7);
+  CHECK(guns.state(0) != 3);
+  CHECK(guns.state(1) != 3);
+  CHECK(guns.state(2) != 3);
+}
+
+void TestDebugKill() {
+  const bd::Tileset tiles = OpenTiles();
+  bd::Playfield play;
+  play.Reset(Mission(8, 6, {Man(0, 2, 2, 0, 7, 100), Man(32, 4, 2, 1, 7, 80)}), tiles, bd::ShippedTiming(), false);
+  CHECK(play.alive(1) == 1);
+  CHECK(play.DebugKill(32));
+  CHECK(play.hp(32) == 0);
+  CHECK(play.alive(1) == 0);
+  play.Tick(bd::kSimTickMs);
+  CHECK(play.state(32) == 0x16);
+  CHECK(!play.DebugKill(32));
+}
+
 void TestDeterminism() {
   const bd::Tileset tiles = OpenTiles();
   const bd::UnitTiming timing = bd::ShippedTiming();
@@ -359,6 +425,8 @@ int TestFight() {
   TestMeleeClosesDiagonal();
   TestChaseGivesUp();
   TestUnreachableRangedGivesUp();
+  TestGroupAttack();
+  TestDebugKill();
   TestMultiplayerStands();
   TestDefaultCamera();
   TestDeterminism();

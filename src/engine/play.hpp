@@ -65,9 +65,10 @@ inline constexpr int kSplashStepMs = 40;
 // provisional: a triangle peaking at this many pixels.
 inline constexpr int kFireBombArcPeak = 24;
 
-// docs/rules/ai.md. A try is one issued path, not one 16 ms tick: counting
-// every tick would drop a chase before a single step. provisional.
-inline constexpr int kGangGiveUp = 11;
+// combat.md section 2.4. A new order sets the counter to 1. Each standing
+// pass that is out of range or sight adds 1. If the counter was already
+// above 10, that pass drops the order: 10 re-paths, then the 11th fails.
+inline constexpr int kGangRepathMax = 10;
 inline constexpr int kCopChaseGiveUp = 9;
 inline constexpr int kCopFightGiveUp = 15;
 inline constexpr int kCopFarPx = 528;
@@ -154,12 +155,18 @@ class Playfield {
   void Click(int world_x, int world_y, bool add);
   void Box(int x0, int y0, int x1, int y1, bool add);
   void Deselect();
+  // Select these slot ids and nothing else. Does not move the camera.
+  void SelectIds(const std::vector<int>& slots);
   int Cycle(int dir);
   void Group(int which, bool assign);
   bool Order(int cell_x, int cell_y, bool queue);
   void Stop();
-  // X on an enemy. One attack cycle at that unit's cell. docs/rules/combat.md.
+  // One attack cycle per order, aimed at the target's cell at this moment.
+  // docs/rules/combat.md section 2. The cell is not tracked after this call.
   bool Attack(int target_slot);
+  // Test-only. Sets hp to 0 and credits the death, then the usual death check
+  // runs on the next tick. Not a player order.
+  bool DebugKill(int slot);
   int HitAny(int world_x, int world_y) const;
 
   bool Recruit(int type);
@@ -182,6 +189,9 @@ class Playfield {
   int world_y(int slot) const;
   int facing(int slot) const;
   int state(int slot) const;
+  // True when the slot was loaded from the map. Stays true after the death fade
+  // (state 0xFE) so a kill target still counts. docs/formats/map-objects.md.
+  bool slot_seen(int slot) const;
   int hp(int slot) const;
   int max_hp(int slot) const;
   int cash(int slot) const;
@@ -357,6 +367,9 @@ class Playfield {
   void FaceCell(Actor& actor, int cell_x, int cell_y);
   void FacedCell(const Actor& actor, int& x, int& y) const;
   bool MeleeReach(const Actor& actor, int cell_x, int cell_y) const;
+  // combat.md section 6. Empty target cell, or the free neighbour nearest the
+  // attacker (0x4203d0). False when the cell is occupied and no neighbour is free.
+  bool MeleeApproach(const Actor& actor, int tx, int ty, int& dest_x, int& dest_y) const;
   bool CanStrike(const Actor& actor, const Actor& target) const;
   void FinishClosing(int slot);
   bool BeginAttack(int slot, int target, bool hold);

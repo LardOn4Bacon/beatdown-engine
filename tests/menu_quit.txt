@@ -1,0 +1,13 @@
+# Main menu, down to QUIT, confirm. Controller only.
+0 button dpdown down
+16 button dpdown up
+32 button dpdown down
+48 button dpdown up
+64 button dpdown down
+80 button dpdown up
+96 button dpdown down
+112 button dpdown up
+128 button dpdown down
+144 button dpdown up
+160 button a down
+176 button a up

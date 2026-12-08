@@ -115,6 +115,8 @@ struct MapSession {
   bool active = false;
   bool listing = false;
   bool debug = false;
+  // cfg.md: DisplayFPS is unread by the exe. The engine reuses it as this switch.
+  bool show_fps = true;
   int list_index = 0;
   std::vector<std::string> names;
   std::string root;
@@ -134,7 +136,9 @@ struct MapSession {
   void PlayClick(int world_x, int world_y, bool add);
   void PlayBox(int x0, int y0, int x1, int y1, bool add);
   void PlayDeselect();
+  void PlaySelectIds(const std::vector<int>& ids) { play_.SelectIds(ids); }
   bool PlayOrderAt(int world_x, int world_y, bool queue, int64_t time_ms);
+  bool PlayOrderCell(int cell_x, int cell_y) { return play_.Order(cell_x, cell_y, false); }
   void PlayStop();
   int PlayCycle(int dir, int view_w, int view_h);
   void PlayGroup(int which, bool assign);
@@ -142,6 +146,7 @@ struct MapSession {
   FightBenchStats CombatBench(int ticks);
   int PlayUnitAt(int world_x, int world_y) const { return play_.HitAny(world_x, world_y); }
   bool PlayAttack(int slot) { return play_.Attack(slot); }
+  bool PlayDebugKill(int slot) { return play_.DebugKill(slot); }
   void LogPlay() const { play_.LogState(); }
   void SetDebugEvery(int ticks) { play_.SetDebugEvery(ticks); }
   int SelectedCount() const { return play_.selected_count(); }

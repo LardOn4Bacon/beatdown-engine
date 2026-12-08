@@ -51,6 +51,8 @@ add_library(beatdown_engine STATIC
   src/engine/play.cpp
   src/engine/play_fight.cpp
   src/engine/script.cpp
+  src/engine/campaign.cpp
+  src/engine/shell.cpp
   src/engine/app.cpp
 )
 
@@ -71,7 +73,7 @@ enable_testing()
 add_executable(gen_fixtures tests/gen_fixtures.cpp)
 target_include_directories(gen_fixtures PRIVATE ${CMAKE_SOURCE_DIR}/tests)
 
-add_executable(beatdown_tests tests/test_engine.cpp tests/test_formats.cpp tests/test_units.cpp tests/test_play.cpp tests/test_fight.cpp)
+add_executable(beatdown_tests tests/test_engine.cpp tests/test_formats.cpp tests/test_units.cpp tests/test_play.cpp tests/test_fight.cpp tests/test_mission.cpp)
 target_include_directories(beatdown_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
 target_link_libraries(beatdown_tests PRIVATE beatdown_engine)
 target_compile_definitions(beatdown_tests PRIVATE
@@ -221,6 +223,61 @@ add_test(NAME fight_bench
     ${CMAKE_CURRENT_BINARY_DIR}/fight-bench.txt
 )
 set_tests_properties(fight_kill fight_molotov fight_ai fight_economy fight_bench PROPERTIES
+  DEPENDS gen_fixtures
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+)
+add_test(NAME mission_win
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/mission_run.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    win
+    ${CMAKE_CURRENT_BINARY_DIR}/progress-win.txt
+)
+add_test(NAME mission_lose
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/mission_run.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    lose
+    ${CMAKE_CURRENT_BINARY_DIR}/progress-lose.txt
+)
+add_test(NAME group_attack
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/group_attack.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+)
+add_test(NAME debug_kill
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/debug_kill.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    ${CMAKE_SOURCE_DIR}/tests/debug_kill.txt
+)
+set_tests_properties(debug_kill PROPERTIES
+  DEPENDS gen_fixtures
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+)
+add_test(NAME menu_quit
+  COMMAND beatdown
+    --headless
+    --data ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    --menu-script ${CMAKE_SOURCE_DIR}/tests/menu_quit.txt
+)
+set_tests_properties(group_attack PROPERTIES
+  DEPENDS gen_fixtures
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+)
+set_tests_properties(menu_quit PROPERTIES
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+  PASS_REGULAR_EXPRESSION "quit"
+)
+add_test(NAME mission_menu
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/mission_run.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    menu
+    ${CMAKE_CURRENT_BINARY_DIR}/progress-menu.txt
+    ${CMAKE_SOURCE_DIR}/tests/menu_campaign.txt
+)
+set_tests_properties(mission_win mission_lose mission_menu PROPERTIES
   DEPENDS gen_fixtures
   ENVIRONMENT "SDL_VIDEODRIVER=dummy"
 )

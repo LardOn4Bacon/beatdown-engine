@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace bd {
 namespace {
@@ -77,6 +78,54 @@ std::optional<int> AxisCode(std::string_view name) {
   if (name == "triggerleft") return SDL_CONTROLLER_AXIS_TRIGGERLEFT;
   if (name == "triggerright") return SDL_CONTROLLER_AXIS_TRIGGERRIGHT;
   return std::nullopt;
+}
+
+std::optional<std::vector<int>> ParseIds(const std::vector<std::string_view>& words, size_t first) {
+  std::vector<int> ids;
+  for (size_t w = first; w < words.size(); ++w) {
+    std::string_view piece = words[w];
+    while (!piece.empty()) {
+      while (!piece.empty() && (piece.front() == ',' || std::isspace(static_cast<unsigned char>(piece.front())))) {
+        piece.remove_prefix(1);
+      }
+      if (piece.empty()) {
+        break;
+      }
+      size_t end = 0;
+      while (end < piece.size() && std::isdigit(static_cast<unsigned char>(piece[end]))) {
+        ++end;
+      }
+      if (end == 0) {
+        return std::nullopt;
+      }
+      const std::optional<int> value = ParseInt(piece.substr(0, end));
+      if (!value || *value < 0) {
+        return std::nullopt;
+      }
+      ids.push_back(*value);
+      piece.remove_prefix(end);
+      if (!piece.empty() && piece.front() != ',') {
+        return std::nullopt;
+      }
+    }
+  }
+  if (ids.empty()) {
+    return std::nullopt;
+  }
+  return ids;
+}
+
+std::optional<std::pair<int, int>> ParseCell(std::string_view text) {
+  const size_t comma = text.find(',');
+  if (comma == std::string_view::npos) {
+    return std::nullopt;
+  }
+  const std::optional<int> x = ParseInt(Trim(text.substr(0, comma)));
+  const std::optional<int> y = ParseInt(Trim(text.substr(comma + 1)));
+  if (!x || !y) {
+    return std::nullopt;
+  }
+  return std::pair<int, int>{*x, *y};
 }
 
 std::vector<std::string_view> Words(std::string_view line) {
@@ -171,8 +220,48 @@ Result<Script> Script::Parse(std::string_view text) {
       event.kind = Event::Kind::Cursor;
       event.x = *x;
       event.y = *y;
+    } else if (words[1] == "select") {
+      const std::optional<std::vector<int>> ids = ParseIds(words, 2);
+      if (!ids) {
+        return Result<Script>::Fail("script line " + std::to_string(line_no) + " wants: time select id,id,...");
+      }
+      event.kind = Event::Kind::Select;
+      event.ids = *ids;
+    } else if (words[1] == "attack") {
+      if (words.size() != 3) {
+        return Result<Script>::Fail("script line " + std::to_string(line_no) + " wants: time attack id");
+      }
+      const std::optional<int> id = ParseInt(words[2]);
+      if (!id || *id < 0) {
+        return Result<Script>::Fail("script line " + std::to_string(line_no) + " has a bad attack id");
+      }
+      event.kind = Event::Kind::Attack;
+      event.code = *id;
+    } else if (words[1] == "kill") {
+      if (words.size() != 3) {
+        return Result<Script>::Fail("script line " + std::to_string(line_no) + " wants: time kill id");
+      }
+      const std::optional<int> id = ParseInt(words[2]);
+      if (!id || *id < 0) {
+        return Result<Script>::Fail("script line " + std::to_string(line_no) + " has a bad kill id");
+      }
+      event.kind = Event::Kind::Kill;
+      event.code = *id;
+      script.has_kill_ = true;
+    } else if (words[1] == "move") {
+      if (words.size() != 3) {
+        return Result<Script>::Fail("script line " + std::to_string(line_no) + " wants: time move X,Y");
+      }
+      const std::optional<std::pair<int, int>> cell = ParseCell(words[2]);
+      if (!cell) {
+        return Result<Script>::Fail("script line " + std::to_string(line_no) + " wants a cell X,Y");
+      }
+      event.kind = Event::Kind::Move;
+      event.x = cell->first;
+      event.y = cell->second;
     } else {
-      return Result<Script>::Fail("script line " + std::to_string(line_no) + " wants button, axis, or cursor");
+      return Result<Script>::Fail("script line " + std::to_string(line_no) +
+                                 " wants button, axis, cursor, select, attack, move, or kill");
     }
     script.events_.push_back(event);
     if (end == text.size()) {
@@ -199,13 +288,40 @@ void Script::AdvanceTo(int64_t time_ms) {
       if (event.code >= 0 && event.code < SDL_CONTROLLER_AXIS_MAX) {
         pad_.axis[event.code] = event.axis;
       }
-    } else {
+    } else if (event.kind == Event::Kind::Cursor) {
       pad_.cursor_set = true;
       pad_.cursor_x = static_cast<float>(event.x);
       pad_.cursor_y = static_cast<float>(event.y);
+    } else if (event.kind == Event::Kind::Select) {
+      ScriptOrder order;
+      order.kind = ScriptOrder::Kind::Select;
+      order.ids = event.ids;
+      ready_.push_back(std::move(order));
+    } else if (event.kind == Event::Kind::Attack) {
+      ScriptOrder order;
+      order.kind = ScriptOrder::Kind::Attack;
+      order.ids.push_back(event.code);
+      ready_.push_back(std::move(order));
+    } else if (event.kind == Event::Kind::Move) {
+      ScriptOrder order;
+      order.kind = ScriptOrder::Kind::Move;
+      order.x = event.x;
+      order.y = event.y;
+      ready_.push_back(std::move(order));
+    } else if (event.kind == Event::Kind::Kill) {
+      ScriptOrder order;
+      order.kind = ScriptOrder::Kind::Kill;
+      order.ids.push_back(event.code);
+      ready_.push_back(std::move(order));
     }
     ++next_;
   }
+}
+
+std::vector<ScriptOrder> Script::TakeOrders() {
+  std::vector<ScriptOrder> out;
+  out.swap(ready_);
+  return out;
 }
 
 } // namespace bd
