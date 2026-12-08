@@ -89,7 +89,7 @@ cmake -S . -B build \
   -DCMAKE_PREFIX_PATH=/usr/local \
   -DSDL2_DIR="$sdl_cmake"
 cmake --build build -j"$(nproc)"
-ctest --test-dir build --output-on-failure
+BEATDOWN_TEST_TRACE=1 stdbuf -oL -eL ctest --test-dir build --output-on-failure
 ./build/gen_fixtures /tmp/ci-fixtures
 ./build/beatdown --headless --base 640x480 \
   --data /tmp/ci-fixtures --map maps/sample.map --units on --camera 0,0 \

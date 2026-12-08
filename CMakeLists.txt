@@ -12,7 +12,9 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 if(MSVC)
   add_compile_options(/W4)
 else()
-  add_compile_options(-Wall -Wextra -Wpedantic)
+  # aarch64 GCC defaults to unsigned char. Keep the x86 signed-char
+  # behavior for the engine and the vendored decoders.
+  add_compile_options(-Wall -Wextra -Wpedantic -fsigned-char)
 endif()
 
 find_package(SDL2 QUIET)

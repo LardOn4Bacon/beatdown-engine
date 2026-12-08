@@ -8,6 +8,7 @@
 #include "engine/scale.hpp"
 
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -217,19 +218,40 @@ int TestFight();
 int TestMission();
 int TestMedia();
 
+void Phase(const char* name) {
+  if (std::getenv("BEATDOWN_TEST_TRACE") == nullptr) {
+    return;
+  }
+  std::cerr << "phase " << name << '\n';
+  std::cerr.flush();
+}
+
 int main() {
+  Phase("scale");
   TestScale();
+  Phase("cursor");
   TestCursor();
+  Phase("bindings");
   TestBindings();
+  Phase("osk");
   TestOsk();
+  Phase("pattern");
   TestPattern();
+  Phase("png");
   TestPng();
+  Phase("datadir");
   TestDataDir();
+  Phase("formats");
   g_failed += TestFormats();
+  Phase("units");
   g_failed += TestUnits();
+  Phase("play");
   g_failed += TestPlay();
+  Phase("fight");
   g_failed += TestFight();
+  Phase("mission");
   g_failed += TestMission();
+  Phase("media");
   g_failed += TestMedia();
   if (g_failed != 0) {
     std::cerr << g_failed << " check(s) failed\n";

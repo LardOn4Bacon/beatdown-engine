@@ -303,12 +303,27 @@ void TestSmackerFailure() {
 
 }  // namespace
 
+void MediaPhase(const char* name) {
+  if (std::getenv("BEATDOWN_TEST_TRACE") == nullptr) {
+    return;
+  }
+  std::cerr << "phase media-" << name << '\n';
+  std::cerr.flush();
+}
+
 int TestMedia() {
+  MediaPhase("mixer");
   TestMixer();
+  MediaPhase("spec");
   TestSpec();
+  MediaPhase("music");
   TestMusicPick();
+  MediaPhase("audio-test");
   TestAudioTestMusic();
+  MediaPhase("settings");
   TestSettings();
+  MediaPhase("smacker");
   TestSmackerFailure();
+  MediaPhase("done");
   return g_failed;
 }
