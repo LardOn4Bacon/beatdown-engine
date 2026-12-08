@@ -94,7 +94,7 @@ On a map, the left stick moves the cursor. A selects the player's unit under the
 16 move 10,4
 ```
 
-`select` takes map slot ids (the same number as `unit N` in the log) and selects those and nothing else. `attack` orders every selected member to attack that slot. `move` orders the selection to walk to that cell. The camera stays where it is. Keyboard and mouse mirror the controller actions on a desktop.
+`select` takes map slot ids (the same number as `unit N` in the log) and selects those and nothing else. `attack` aims every selected member at that unit's cell at the moment the line runs, one cycle, the same as a click. A later `attack` line is another click. `move` orders the selection to walk to that cell. The camera stays where it is. Keyboard and mouse mirror the controller actions on a desktop.
 
 `--units on` draws each used unit record from `res/alforno.23` in pass 1, before that cell's walls, and adds `blood.csp`, `bloodspt.csp`, and `molotov.csp` when the record asks for them. `--units off` leaves the map bare. The default draws units when those files are present. `--demo` cycles every unit through its actions and directions while the camera controls keep working. `--anim-test` writes one bank as eight directions by six action slots. The frame comes from the unit timing table in `beatdown.exe` when row 0 matches; otherwise the sheet still writes, using placeholder periods. `--anim-time` freezes that clock for a screenshot or the sheet. A missing or unreadable table does not stop a map from loading.
 
