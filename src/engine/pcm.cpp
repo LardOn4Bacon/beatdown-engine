@@ -4,6 +4,7 @@
 #include "engine/datadir.hpp"
 #include "engine/vendor_dec.h"
 
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 
@@ -179,6 +180,11 @@ std::string LoadPcmBytes(const uint8_t* data, size_t size, const std::string& ki
   const int frames = kind == "ogg" ? bd_decode_vorbis(data, static_cast<int>(size), &channels, &rate, &samples)
                                    : bd_decode_flac(data, static_cast<int>(size), &channels, &rate, &samples);
   if (frames < 0 || samples == nullptr) {
+    return kind == "ogg" ? "Ogg Vorbis decode failed" : "FLAC decode failed";
+  }
+  const int64_t cap = static_cast<int64_t>(rate) * 20 * 60;
+  if (rate < 1000 || frames > cap) {
+    bd_free_samples(samples);
     return kind == "ogg" ? "Ogg Vorbis decode failed" : "FLAC decode failed";
   }
   out.rate = rate;
