@@ -4,7 +4,7 @@ Target: 1080p, Mesa freedreno (GL) and Turnip (Vulkan), KDE in Desktop Mode, Gam
 
 The display path is a 640x480 (or 800x600) logical target, integer-scaled with nearest filtering and centered. 1920x1080 with a 640x480 base is 2x, 1280x960, with black bars.
 
-An FPS and frame-time counter is drawn in the top bar so it can be read on the device later. This tree does not record device numbers.
+An FPS and frame-time counter is drawn in the top bar so it can be read on the device. Options turns it off, and the choice is saved under the XDG config directory. `DisplayFPS` in `res/beatdown.cfg` is the default until then. `--bench N` in a window prints average and p95 presented frame time after N frames. This tree does not record device numbers.
 
 ## Rear buttons (InputPlumber)
 

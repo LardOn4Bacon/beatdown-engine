@@ -1,5 +1,6 @@
 #include "engine/mapview.hpp"
 #include "engine/play.hpp"
+#include "engine/sfx.hpp"
 
 #include "synthetic.hpp"
 
@@ -736,6 +737,23 @@ void TestDeterminism() {
 
 } // namespace
 
+void TestDeathCue() {
+  const bd::Tileset tiles = OpenTiles();
+  bd::Playfield play;
+  play.Reset(Mission(8, 8, {Man(0, 2, 2, 0, 0, 20)}), tiles, bd::ShippedTiming(), false);
+  struct Sink {
+    static void On(void* user, bd::SfxId id, bool, int, int) {
+      static_cast<std::vector<int>*>(user)->push_back(static_cast<int>(id));
+    }
+  };
+  std::vector<int> ids;
+  play.SetSfx(&Sink::On, &ids);
+  CHECK(play.DebugKill(0));
+  play.Tick(bd::kSimTickMs);
+  CHECK(ids.size() == 1);
+  CHECK(ids[0] == static_cast<int>(bd::SfxId::DeathOther));
+}
+
 int TestFight() {
   TestWalkSpeed();
   TestMeleeKill();
@@ -747,6 +765,7 @@ int TestFight() {
   TestUnreachableRangedGivesUp();
   TestGroupAttack();
   TestDebugKill();
+  TestDeathCue();
   TestMultiplayerStands();
   TestDefaultCamera();
   TestRecordHp();

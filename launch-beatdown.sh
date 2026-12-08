@@ -15,19 +15,58 @@ if [ -f "$ROOT/libSDL2-2.0.so.0" ]; then
   export LD_LIBRARY_PATH="$ROOT${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
 
-if [ -n "${BEATDOWN_DATA:-}" ]; then
-  set -- --data "$BEATDOWN_DATA" "$@"
-elif [ -f "$ROOT/beatdown.conf" ]; then
-  data=$(sed -n 's/^[[:space:]]*data[[:space:]]*=[[:space:]]*//p' "$ROOT/beatdown.conf" | head -n 1)
-  data=$(printf '%s' "$data" | tr -d '\r')
-  data=${data#"${data%%[![:space:]]*}"}
-  data=${data%"${data##*[![:space:]]}"}
-  case "$data" in
-    \"*\") data=${data#\"}; data=${data%\"} ;;
-    \'*\') data=${data#\'}; data=${data%\'} ;;
+conf_value() {
+  file=$1
+  key=$2
+  [ -f "$file" ] || return 0
+  value=$(sed -n "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*//p" "$file" | head -n 1)
+  value=$(printf '%s' "$value" | tr -d '\r')
+  value=${value#"${value%%[![:space:]]*}"}
+  value=${value%"${value##*[![:space:]]}"}
+  case "$value" in
+    \"*\") value=${value#\"}; value=${value%\"} ;;
+    \'*\') value=${value#\'}; value=${value%\'} ;;
   esac
-  if [ -n "$data" ]; then
-    set -- --data "$data" "$@"
+  printf '%s' "$value"
+}
+
+has_flag() {
+  flag=$1
+  shift
+  for arg in "$@"; do
+    if [ "$arg" = "$flag" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+SETTINGS="${XDG_CONFIG_HOME:-${HOME:-}/.config}/beatdown/settings.cfg"
+
+if ! has_flag --data "$@"; then
+  if [ -n "${BEATDOWN_DATA:-}" ]; then
+    set -- --data "$BEATDOWN_DATA" "$@"
+  else
+    data=$(conf_value "$ROOT/beatdown.conf" data)
+    if [ -z "$data" ]; then
+      data=$(conf_value "$SETTINGS" data)
+    fi
+    if [ -n "$data" ]; then
+      set -- --data "$data" "$@"
+    fi
+  fi
+fi
+
+if ! has_flag --music "$@"; then
+  music=${BEATDOWN_MUSIC:-}
+  if [ -z "$music" ]; then
+    music=$(conf_value "$ROOT/beatdown.conf" music)
+  fi
+  if [ -z "$music" ]; then
+    music=$(conf_value "$SETTINGS" music)
+  fi
+  if [ -n "$music" ]; then
+    set -- --music "$music" "$@"
   fi
 fi
 

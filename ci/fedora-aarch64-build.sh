@@ -18,7 +18,7 @@ dnf install -y --setopt=install_weak_deps=False \
   libXrandr-devel libXScrnSaver-devel libXrender-devel \
   libdrm-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGL-devel \
   pulseaudio-libs-devel alsa-lib-devel \
-  patchelf binutils file which curl ca-certificates tar gzip
+  patchelf binutils file which curl ca-certificates tar gzip desktop-file-utils
 
 sdl_ver=2.32.10
 curl -fL --retry 3 -o /tmp/SDL2.tar.gz \
@@ -89,7 +89,7 @@ cmake -S . -B build \
   -DCMAKE_PREFIX_PATH=/usr/local \
   -DSDL2_DIR="$sdl_cmake"
 cmake --build build -j"$(nproc)"
-ctest --test-dir build --output-on-failure
+BEATDOWN_TEST_TRACE=1 stdbuf -oL -eL ctest --test-dir build --output-on-failure
 ./build/gen_fixtures /tmp/ci-fixtures
 ./build/beatdown --headless --base 640x480 \
   --data /tmp/ci-fixtures --map maps/sample.map --units on --camera 0,0 \
@@ -114,6 +114,7 @@ cp build/beatdown "$stage/beatdown"
 cp config/bindings.cfg "$stage/bindings.cfg"
 cp launch-beatdown.sh "$stage/launch-beatdown.sh"
 cp packaging/beatdown.desktop "$stage/beatdown.desktop"
+desktop-file-validate packaging/beatdown.desktop "$stage/beatdown.desktop"
 cp beatdown.conf.example "$stage/beatdown.conf.example"
 cp docs/DEVICE.md "$stage/DEVICE.md"
 chmod +x "$stage/beatdown" "$stage/launch-beatdown.sh"
@@ -238,7 +239,10 @@ Launch with ./launch-beatdown.sh from this directory.
 libSDL2-2.0.so.0 is a real file next to the binary (rpath $ORIGIN).
 Mesa libGL / libEGL are not bundled; the device driver is used.
 Point --data, BEATDOWN_DATA, or beatdown.conf at Beatdown files you legally own.
-See DEVICE.md for the InputPlumber rear-button setup.
+music= in that file, or --music, is a folder of ripped wav, ogg, or flac tracks.
+beatdown.desktop and launch-beatdown.sh stay together for KDE and for Steam.
+Options (music, sfx, skip intro, scale, FPS) are saved under the XDG config dir.
+See DEVICE.md for the InputPlumber rear-button setup and a --bench measurement.
 EOF
 
 mkdir -p /out

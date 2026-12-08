@@ -3,6 +3,7 @@
 #include "engine/datadir.hpp"
 #include "engine/font.hpp"
 
+#include <algorithm>
 #include <cctype>
 
 namespace bd {
@@ -27,6 +28,10 @@ constexpr int kActMap = 10;
 constexpr int kActGangs = 11;
 constexpr int kActSkirmishStart = 12;
 constexpr int kActFps = 13;
+constexpr int kActMusic = 18;
+constexpr int kActSfx = 19;
+constexpr int kActSkip = 20;
+constexpr int kActScale = 21;
 constexpr int kActResume = 14;
 constexpr int kActAbort = 15;
 constexpr int kActResult = 16;
@@ -123,6 +128,16 @@ void Shell::Attach(const std::string& data_root) {
   campaign_ = LoadCampaign(data_root, &note);
   Note(note);
   show_fps_ = campaign_.display_fps;
+  std::string settings_error;
+  settings_ = LoadSettings(&settings_error);
+  if (!settings_error.empty()) {
+    Note(settings_error);
+  }
+  if (settings_.show_fps_set) {
+    show_fps_ = settings_.show_fps;
+  } else {
+    settings_.show_fps = show_fps_;
+  }
   progress_path_ = ProgressPath();
   std::string error;
   profile_ = LoadProgress(progress_path_, &error);
@@ -208,7 +223,8 @@ void Shell::Save(const Profile& profile) {
 bool Shell::OpenBriefing(const std::string& path, int mission, PlayKind kind, ShellScreen back) {
   if (path.empty() || path == kCampaignMiss) {
     // cpg.md: a missing m<N> key plays nichodon.smk and returns to the menu.
-    // TODO: no .smk layout is specified, so the ending screen only names it.
+    // TODO(docs/formats): no intro filename is specified. nichodon.smk is the
+    // only movie name. The player runs when that file is in the data folder.
     Note("campaign finished nichodon.smk");
     kind_ = PlayKind::None;
     Show(ShellScreen::Ending);
@@ -275,6 +291,11 @@ std::vector<Shell::Item> Shell::Items() const {
       items.push_back({"START", kActSkirmishStart});
       break;
     case ShellScreen::Options:
+      items.push_back({"MUSIC " + std::to_string(settings_.music_volume), kActMusic});
+      items.push_back({"SFX " + std::to_string(settings_.sfx_volume), kActSfx});
+      items.push_back({std::string("SKIP INTRO ") + (settings_.skip_intro ? "ON" : "OFF"), kActSkip});
+      items.push_back({std::string("SCALE ") + (settings_.scale_mode <= 0 ? "FIT" : std::to_string(settings_.scale_mode) + "X"),
+                       kActScale});
       items.push_back({std::string("FPS ") + (show_fps_ ? "ON" : "OFF"), kActFps});
       break;
     case ShellScreen::Pause:
@@ -302,12 +323,47 @@ void Shell::Move(int dir) {
   index_ = (index_ + dir + count) % count;
 }
 
+void Shell::SaveOptions() {
+  settings_.show_fps = show_fps_;
+  settings_.show_fps_set = true;
+  std::string error;
+  if (!SaveSettings(settings_, &error)) {
+    Note(error.empty() ? "settings were not saved" : error);
+  }
+}
+
+void Shell::Nudge(int action, int dir) {
+  if (dir == 0) {
+    return;
+  }
+  if (action == kActMusic) {
+    settings_.music_volume = std::clamp(settings_.music_volume + dir * 10, 0, 100);
+    Note("options music=" + std::to_string(settings_.music_volume));
+  } else if (action == kActSfx) {
+    settings_.sfx_volume = std::clamp(settings_.sfx_volume + dir * 10, 0, 100);
+    Note("options sfx=" + std::to_string(settings_.sfx_volume));
+  } else if (action == kActSkip) {
+    settings_.skip_intro = !settings_.skip_intro;
+    Note(std::string("options skip_intro=") + (settings_.skip_intro ? "1" : "0"));
+  } else if (action == kActScale) {
+    settings_.scale_mode = (settings_.scale_mode + (dir < 0 ? 3 : 1)) % 4;
+    Note("options scale=" + std::to_string(settings_.scale_mode));
+  } else {
+    return;
+  }
+  SaveOptions();
+}
+
 void Shell::Adjust(int dir) {
-  if (dir == 0 || screen != ShellScreen::Skirmish) {
+  if (dir == 0 || (screen != ShellScreen::Skirmish && screen != ShellScreen::Options)) {
     return;
   }
   const std::vector<Item> items = Items();
   if (index_ < 0 || index_ >= static_cast<int>(items.size())) {
+    return;
+  }
+  if (screen == ShellScreen::Options) {
+    Nudge(items[static_cast<size_t>(index_)].action, dir);
     return;
   }
   if (items[static_cast<size_t>(index_)].action == kActMap && !skirmish_.empty()) {
@@ -486,9 +542,16 @@ ShellCommand Shell::Confirm() {
         mission_ = 0;
       }
       break;
+    case kActMusic:
+    case kActSfx:
+    case kActSkip:
+    case kActScale:
+      Nudge(items[static_cast<size_t>(index_)].action, 1);
+      break;
     case kActFps:
       show_fps_ = !show_fps_;
       Note(std::string("options fps=") + (show_fps_ ? "1" : "0"));
+      SaveOptions();
       break;
     case kActResume:
       screen = ShellScreen::Hidden;

@@ -14,6 +14,7 @@ readelf -d /tmp/stage/beatdown | grep -F -q '$ORIGIN'
 test -f /tmp/stage/libSDL2-2.0.so.0
 test ! -L /tmp/stage/libSDL2-2.0.so.0
 test -x /tmp/stage/launch-beatdown.sh
+test -f /tmp/stage/beatdown.desktop
 test -f /tmp/stage/bindings.cfg
 test -f /tmp/stage/beatdown.conf.example
 

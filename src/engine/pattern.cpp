@@ -122,7 +122,11 @@ void DrawFrame(Framebuffer& fb, const FrameView& view) {
   fb.FillRect(layout.br.x, layout.br.y, layout.br.w, layout.br.h, kYellow);
 
   char status[96];
-  std::snprintf(status, sizeof status, "FPS %.1f  %.1fMS  C%d G%d", view.fps, view.frame_ms, view.cycle, view.group);
+  if (view.show_fps) {
+    std::snprintf(status, sizeof status, "FPS %.1f  %.1fMS  C%d G%d", view.fps, view.frame_ms, view.cycle, view.group);
+  } else {
+    std::snprintf(status, sizeof status, "C%d G%d", view.cycle, view.group);
+  }
   std::string line(status);
   if (view.add_select) {
     line += " ADD";

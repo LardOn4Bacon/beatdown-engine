@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(beatdown VERSION 0.1.0 LANGUAGES CXX)
+project(beatdown VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,7 +12,9 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 if(MSVC)
   add_compile_options(/W4)
 else()
-  add_compile_options(-Wall -Wextra -Wpedantic)
+  # aarch64 GCC defaults to unsigned char. Keep the x86 signed-char
+  # behavior for the engine and the vendored decoders.
+  add_compile_options(-Wall -Wextra -Wpedantic -fsigned-char)
 endif()
 
 find_package(SDL2 QUIET)
@@ -27,6 +29,27 @@ else()
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(PC_SDL2 REQUIRED IMPORTED_TARGET sdl2)
   set(BD_SDL2_TARGET PkgConfig::PC_SDL2)
+endif()
+
+# libsmacker is LGPL-2.1 (third_party/libsmacker). stb_vorbis is public
+# domain. dr_flac is public domain or MIT-0. They are compiled separately
+# so their warnings stay out of the engine.
+add_library(bd_vendor STATIC
+  third_party/libsmacker/smacker.c
+  src/engine/vendor_dec.c
+)
+target_include_directories(bd_vendor PUBLIC
+  ${CMAKE_CURRENT_SOURCE_DIR}/third_party/libsmacker
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/engine
+)
+target_include_directories(bd_vendor PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb
+  ${CMAKE_CURRENT_SOURCE_DIR}/third_party/dr_libs
+)
+if(MSVC)
+  target_compile_options(bd_vendor PRIVATE /w)
+else()
+  target_compile_options(bd_vendor PRIVATE -w)
 endif()
 
 add_library(beatdown_engine STATIC
@@ -53,10 +76,18 @@ add_library(beatdown_engine STATIC
   src/engine/script.cpp
   src/engine/campaign.cpp
   src/engine/shell.cpp
+  src/engine/sfx.cpp
+  src/engine/pcm.cpp
+  src/engine/mixer.cpp
+  src/engine/music.cpp
+  src/engine/smk.cpp
+  src/engine/settings.cpp
   src/engine/app.cpp
 )
 
 target_include_directories(beatdown_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+target_link_libraries(beatdown_engine PUBLIC bd_vendor)
 
 if(BD_SDL2_TARGET)
   target_link_libraries(beatdown_engine PUBLIC ${BD_SDL2_TARGET})
@@ -73,7 +104,7 @@ enable_testing()
 add_executable(gen_fixtures tests/gen_fixtures.cpp)
 target_include_directories(gen_fixtures PRIVATE ${CMAKE_SOURCE_DIR}/tests)
 
-add_executable(beatdown_tests tests/test_engine.cpp tests/test_formats.cpp tests/test_units.cpp tests/test_play.cpp tests/test_fight.cpp tests/test_mission.cpp)
+add_executable(beatdown_tests tests/test_engine.cpp tests/test_formats.cpp tests/test_units.cpp tests/test_play.cpp tests/test_fight.cpp tests/test_mission.cpp tests/test_media.cpp)
 target_include_directories(beatdown_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
 target_link_libraries(beatdown_tests PRIVATE beatdown_engine)
 target_compile_definitions(beatdown_tests PRIVATE
@@ -289,4 +320,28 @@ add_test(NAME cli_headless
     --screenshot ${CMAKE_CURRENT_BINARY_DIR}/cli-shot.png
     --data ${CMAKE_SOURCE_DIR}/tests/fixtures/sample
 )
-set_tests_properties(cli_headless PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+set_tests_properties(cli_headless PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
+add_test(NAME audio_mix
+  COMMAND beatdown --audio-test ${CMAKE_CURRENT_BINARY_DIR}/audio-mix.wav
+)
+add_test(NAME mission_bench
+  COMMAND beatdown
+    --headless
+    --data ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    --mission maps/sample.map
+    --bench 2
+)
+set_tests_properties(mission_bench PROPERTIES
+  DEPENDS gen_fixtures
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+)
+add_test(NAME video_missing
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/video_fail.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/no-such-video.smk
+    ${CMAKE_CURRENT_BINARY_DIR}/video-missing.png
+)
+add_test(NAME video_name
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/video_name.sh $<TARGET_FILE:beatdown>
+)
+set_tests_properties(video_name PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")

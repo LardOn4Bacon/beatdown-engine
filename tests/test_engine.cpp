@@ -8,6 +8,7 @@
 #include "engine/scale.hpp"
 
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -53,6 +54,15 @@ void TestScale() {
 
   const bd::ScaleResult tiny = bd::IntegerScale(320, 200, 640, 480);
   CHECK(tiny.scale == 1);
+
+  const bd::ScaleResult fit = bd::ScaleForMode(1920, 1080, 640, 480, 0);
+  CHECK(fit.scale == 2);
+  const bd::ScaleResult one = bd::ScaleForMode(1920, 1080, 640, 480, 1);
+  CHECK(one.scale == 1);
+  CHECK(one.w == 640);
+  CHECK(one.x == (1920 - 640) / 2);
+  const bd::ScaleResult asked = bd::ScaleForMode(1920, 1080, 640, 480, 3);
+  CHECK(asked.scale == 2);
 }
 
 void TestCursor() {
@@ -206,20 +216,43 @@ int TestUnits();
 int TestPlay();
 int TestFight();
 int TestMission();
+int TestMedia();
+
+void Phase(const char* name) {
+  if (std::getenv("BEATDOWN_TEST_TRACE") == nullptr) {
+    return;
+  }
+  std::cerr << "phase " << name << '\n';
+  std::cerr.flush();
+}
 
 int main() {
+  Phase("scale");
   TestScale();
+  Phase("cursor");
   TestCursor();
+  Phase("bindings");
   TestBindings();
+  Phase("osk");
   TestOsk();
+  Phase("pattern");
   TestPattern();
+  Phase("png");
   TestPng();
+  Phase("datadir");
   TestDataDir();
+  Phase("formats");
   g_failed += TestFormats();
+  Phase("units");
   g_failed += TestUnits();
+  Phase("play");
   g_failed += TestPlay();
+  Phase("fight");
   g_failed += TestFight();
+  Phase("mission");
   g_failed += TestMission();
+  Phase("media");
+  g_failed += TestMedia();
   if (g_failed != 0) {
     std::cerr << g_failed << " check(s) failed\n";
     return 1;

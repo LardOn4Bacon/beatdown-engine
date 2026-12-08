@@ -436,6 +436,17 @@ bool Playfield::Attack(int target) {
   return any;
 }
 
+void Playfield::SetSfx(SfxFn fn, void* user) {
+  sfx_fn_ = fn;
+  sfx_user_ = user;
+}
+
+void Playfield::Cue(SfxId id, bool positional, int tile_x, int tile_y) {
+  if (sfx_fn_ != nullptr) {
+    sfx_fn_(sfx_user_, id, positional, tile_x, tile_y);
+  }
+}
+
 bool Playfield::DebugKill(int slot) {
   if (slot < 0 || slot >= static_cast<int>(actors_.size())) {
     return false;
@@ -554,6 +565,10 @@ void Playfield::ActFrame(int slot, int frame) {
     CancelAttack(actor);
     actor.target_x = 0;
     actor.target_y = 0;
+    // combat.md: click for the local player when the attack is cancelled.
+    if (actor.owner == kPlayerOwner) {
+      Cue(SfxId::Click, false, 0, 0);
+    }
     return;
   }
   if (StopBefore(cls, frame)) {
@@ -587,6 +602,9 @@ void Playfield::ActFrame(int slot, int frame) {
       return;
     }
   }
+  if (cls == 7 && frame == 2) {
+    Cue(SfxId::Whoosh, true, actor.world_x / kUnitSubcell, actor.world_y / kUnitSubcell);
+  }
   if (cls == 7 && frame == 3) {
     int fx = 0;
     int fy = 0;
@@ -600,9 +618,16 @@ void Playfield::ActFrame(int slot, int frame) {
         damage = 2;
       }
       ApplyHit(who, slot, damage);
+      const Actor& struck = actors_[static_cast<size_t>(who)];
+      if (actor.type == 2) {
+        Cue(SfxId::HitQueen, true, struck.world_x / kUnitSubcell, struck.world_y / kUnitSubcell);
+      } else if (actor.type == 7 || actor.type == 8) {
+        Cue(SfxId::HitMelee, true, struck.world_x / kUnitSubcell, struck.world_y / kUnitSubcell);
+      }
     }
   }
   if (cls == 5 && frame == 3) {
+    Cue(SfxId::Whoosh, true, actor.world_x / kUnitSubcell, actor.world_y / kUnitSubcell);
     SpawnShot(slot, 1, kBombPx, kBombMs);
   }
   if (cls == 6 && Fires(cls, frame)) {
@@ -611,11 +636,23 @@ void Playfield::ActFrame(int slot, int frame) {
     const int dist = ISqrt(static_cast<int64_t>(tx - actor.world_x) * (tx - actor.world_x) +
                            static_cast<int64_t>(ty - actor.world_y) * (ty - actor.world_y));
     if (frame != 0 || dist <= kFlamePx) {
+      if (frame == 0 && dist <= kFlamePx) {
+        Cue(SfxId::Flame, true, actor.world_x / kUnitSubcell, actor.world_y / kUnitSubcell);
+      }
       SpawnShot(slot, 2, kFlamePx, kFlameMs);
     }
   }
   if (cls >= 1 && cls <= 4 && Fires(cls, frame)) {
     SpawnShot(slot, 0, kBulletPx, kBulletMs);
+    const int tx = actor.world_x / kUnitSubcell;
+    const int ty = actor.world_y / kUnitSubcell;
+    if (cls == 1 || cls == 2) {
+      Cue(SfxId::Gunshot, true, tx, ty);
+    } else if (cls == 3 && frame == 1) {
+      Cue(SfxId::Burst, true, tx, ty);
+    } else if (cls == 4) {
+      Cue(SfxId::HeavyShot, true, tx, ty);
+    }
   }
   if (StopAfter(cls, frame)) {
     actor.attacking = false;
@@ -777,6 +814,7 @@ void Playfield::AdvanceShots() {
       shot.x = CentreX(cell_x);
       shot.y = CentreY(cell_y);
       bombs_ += 1;
+      Cue(SfxId::Explosion, true, cell_x, cell_y);
       auto splash = [&](int x, int y, bool centre) {
         const int who = UnitInCell(x, y, -1);
         if (who < 0) {
@@ -819,8 +857,13 @@ void Playfield::ApplyHit(int victim, int attacker, int damage) {
   actor.splash_frame = 0;
   actor.splash_stamp = now_;
   if (actor.owner >= 0 && actor.owner < static_cast<int>(gangs_.size())) {
-    gangs_[static_cast<size_t>(actor.owner)].under = 1;
-    gangs_[static_cast<size_t>(actor.owner)].under_until = now_ + kUnderAttackMs;
+    Gang& gang = gangs_[static_cast<size_t>(actor.owner)];
+    const bool already = gang.under != 0 && now_ < gang.under_until;
+    gang.under = 1;
+    gang.under_until = now_ + kUnderAttackMs;
+    if (!already && actor.owner == kPlayerOwner) {
+      Cue(SfxId::UnderAttack, false, 0, 0);
+    }
   }
   if (actor.hp <= 0) {
     CreditKill(attacker, victim);
@@ -924,6 +967,7 @@ void Playfield::ReportCrime(int criminal, int victim, int code) {
   if (Euclid2(officer.world_x, officer.world_y, crook.world_x, crook.world_y) > kCopFarPx * kCopFarPx) {
     return;
   }
+  Cue(SfxId::Whistle, true, officer.world_x / kUnitSubcell, officer.world_y / kUnitSubcell);
   if (!victim_cop && Euclid2(officer.world_x, officer.world_y, crook.world_x, crook.world_y) <= kCopClosePx * kCopClosePx &&
       !SightBlocked(officer.world_x, officer.world_y, crook.world_x, crook.world_y)) {
     Cuff(criminal, cuff_ms);
@@ -1289,6 +1333,7 @@ void Playfield::CopAI(int slot) {
         actor.order = 0x11;
         actor.target = best;
         actor.path_tries = 0;
+        Cue(SfxId::Whistle, true, actor.world_x / kUnitSubcell, actor.world_y / kUnitSubcell);
         return;
       }
     }
@@ -1352,6 +1397,7 @@ void Playfield::NeutralAI(int slot) {
         gangs_[static_cast<size_t>(don.owner)].pimp += moved;
       }
       ShowCash(actor);
+      Cue(SfxId::Cash, true, actor.world_x / kUnitSubcell, actor.world_y / kUnitSubcell);
       actor.order = 0;
       actor.target = -1;
       return;
@@ -1461,6 +1507,14 @@ void Playfield::DeathCheck(int slot) {
   actor.stepping = false;
   actor.waiting = false;
   actor.player = false;
+  // units.md: one death sound for the female types, another for everyone else.
+  const int dx = actor.world_x / kUnitSubcell;
+  const int dy = actor.world_y / kUnitSubcell;
+  if (actor.type == 2 || actor.type == 5 || actor.type == 13 || actor.type == 14) {
+    Cue(SfxId::DeathFemale, true, dx, dy);
+  } else {
+    Cue(SfxId::DeathOther, true, dx, dy);
+  }
 }
 
 void Playfield::Timers(int slot) {
@@ -1622,6 +1676,7 @@ bool Playfield::Recruit(int type) {
     gangs_[static_cast<size_t>(boss.owner)].alive += 1;
     gangs_[static_cast<size_t>(boss.owner)].ever += 1;
   }
+  Cue(SfxId::Recruit, false, 0, 0);
   return true;
 }
 
@@ -1690,6 +1745,7 @@ bool Playfield::Mug(int victim) {
     }
   }
   ShowCash(actor);
+  Cue(SfxId::Cash, false, 0, 0);
   return true;
 }
 
@@ -1711,6 +1767,7 @@ bool Playfield::BuyAmmo() {
   }
   actor.cash -= 40;
   actor.ammo = std::min(cap, actor.ammo + 16);
+  Cue(SfxId::AmmoClick, false, 0, 0);
   return true;
 }
 
@@ -1752,6 +1809,8 @@ bool Playfield::BuyCandy(int which) {
       actor.candy = which == 0 ? (actor.candy | 1) : (actor.candy | 2);
       actor.candy_ms = std::max(0, actor.candy_ms - 20);
     }
+    const SfxId candy = which == 0 ? SfxId::Nopain : which == 1 ? SfxId::Crazz : which == 2 ? SfxId::HealV : SfxId::HealX;
+    Cue(candy, false, 0, 0);
   }
   ReportCrime(slot, -1, 6);
   return true;
@@ -1777,6 +1836,9 @@ bool Playfield::GiveCash(int receiver) {
     return false;
   }
   const int moved = Pay(from, to, std::min(20, from.cash));
+  if (moved > 0) {
+    Cue(SfxId::GiveCash, false, 0, 0);
+  }
   return moved > 0;
 }
 

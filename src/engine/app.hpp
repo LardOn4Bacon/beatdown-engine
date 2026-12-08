@@ -19,6 +19,9 @@ struct Options {
   std::string script;
   std::string menu_script;
   std::string mission;
+  std::string music_dir;
+  std::string audio_test;
+  std::string video_test;
   bool headless = false;
   bool sim_set = false;
   int sim_ticks = 0;

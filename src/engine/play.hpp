@@ -4,6 +4,7 @@
 #include "engine/cti.hpp"
 #include "engine/framebuffer.hpp"
 #include "engine/mapfile.hpp"
+#include "engine/sfx.hpp"
 #include "engine/units.hpp"
 
 #include <array>
@@ -180,6 +181,7 @@ class Playfield {
 
   void SetDebugEvery(int ticks);
   void SetSeed(uint32_t seed);
+  void SetSfx(SfxFn fn, void* user);
   void LogState() const;
   std::string DebugLine(int slot) const;
 
@@ -404,6 +406,7 @@ class Playfield {
   void ShowCash(Actor& actor);
   int Pay(Actor& from, Actor& to, int amount);
   int SelectedLeader() const;
+  void Cue(SfxId id, bool positional, int tile_x, int tile_y);
 
   UnitTiming timing_{};
   int width_ = 0;
@@ -430,6 +433,8 @@ class Playfield {
   bool have_order_ = false;
   uint32_t rng_ = 1;
   std::string note_;
+  SfxFn sfx_fn_ = nullptr;
+  void* sfx_user_ = nullptr;
 };
 
 PathBenchStats BenchPaths(const MissionMap& map, const Tileset& tiles, int units);
