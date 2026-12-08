@@ -934,7 +934,7 @@ std::string MapSession::Draw(Framebuffer& fb, double fps, double render_ms, int 
   if (!chrome && !debug) {
     return {};
   }
-  if (chrome) {
+  if (chrome && show_fps) {
     char status[80];
     std::snprintf(status, sizeof status, "FPS %.1f  %.1fMS", fps, render_ms);
     const int width = TextWidth(status, 1) + 6;

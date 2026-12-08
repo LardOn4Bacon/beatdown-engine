@@ -57,6 +57,7 @@ beatdown [--data DIR] [--windowed] [--headless] [--frames N]
          [--bench N] [--units on|off] [--demo] [--anim-time MS]
          [--anim-test FILE] [--anim-bank N] [--script FILE]
          [--sim-ticks N] [--debug-log N]
+         [--mission NAME] [--menu-script FILE]
 ```
 
 `--data` accepts the game root or the installer folder `Program_Executable_Files`. Names are matched without case. `--headless` uses SDL's dummy video driver. `--frames` exits after N frames (headless defaults to 1). `--screenshot` writes the logical frame, not the scaled window, as a PNG.
@@ -73,11 +74,17 @@ beatdown --data DIR --anim-test out.png --anim-bank 0 --anim-time MS
 beatdown --map PATH --units on --headless --script orders.txt --screenshot out.png
 beatdown --map PATH --units on --headless --sim-ticks N --screenshot out.png
 beatdown --map PATH --headless --debug-log N --sim-ticks N
+beatdown --data DIR --mission NAME --headless --sim-ticks N
+beatdown --data DIR --menu-script FILE --headless
 ```
 
 `--map` draws the play area. The right stick, d-pad, and the cursor near a screen edge scroll the camera, clamped to the map. Back, Select, or F2 toggles the cell and flag overlay. The MAPS menu lists `.map` files under the data folder. `--overview` writes the whole play area, scaled down so the longer side stays within 4096 unless `--overview-scale` asks for a factor. `--bench N` prints average and 95th-percentile milliseconds for N frames, times N path searches, and runs N combat ticks with gang AI active.
 
 On a map, X attacks when the cursor is on a living unit that is not in the player's gang. Otherwise X is a move order. The sim steps 16 ms at a time. `--sim-ticks N` runs N of those steps and prints each unit's id, cell, state, hp, cash, score, order and the selection count. `--debug-log N` prints that line every N ticks. With no `--camera`, the view starts on the player's unit, the same frame cycling onto that unit uses. A one-line cash and score readout sits in the 640x480 frame.
+
+`--mission NAME` loads that campaign key (`m1`) or map path and logs the objectives, starting gangs, carried cash, and triggers, then the objective state and `result win|lose|play tick=N`. `--menu-script` replays the same controller lines through the menus. `--sim-ticks` still draws only the last frame. With no `--map`, `--mission`, or `--viewer`, the engine opens the main menu.
+
+The menus are controller-driven: main, campaign, continue, skirmish, options, pause (Start), and quit. No menu art is specified, so they are drawn with the engine font. Back opens the on-screen keyboard when a text field is focused. Campaign progress is saved under the XDG data dir (`$XDG_DATA_HOME/beatdown/campaign.progress`, or `$HOME/.local/share/...`), not in the game folder. `BEATDOWN_PROGRESS` overrides that path. Skirmish lists `mp*.map`. The specs do not say how a gang count rewrites a multiplayer map, so the count is recorded and the map's own settings are used. Computer gangs stay off on those maps.
 
 On a map, the left stick moves the cursor. A selects the player's unit under the cursor, and holding A drags a box. Paddle 1 adds to the selection. X attacks an enemy under the cursor, and orders a walk when the cursor is on open ground. A group whose spread is under 133 px keeps its shape. Paddle 2 queues that cell. Y stops. B deselects, and leaves the map when nothing is selected. The shoulders cycle the player's units. The triggers are control groups 1 and 2: hold paddle 1 and pull a trigger to store the selection, pull it alone to recall. `--script` replays timed controller lines (`button`, `axis`, `cursor`) on a fixed 16 ms step. Keyboard and mouse mirror those actions on a desktop.
 

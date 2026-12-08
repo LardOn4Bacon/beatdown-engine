@@ -115,6 +115,8 @@ struct MapSession {
   bool active = false;
   bool listing = false;
   bool debug = false;
+  // cfg.md: DisplayFPS is unread by the exe. The engine reuses it as this switch.
+  bool show_fps = true;
   int list_index = 0;
   std::vector<std::string> names;
   std::string root;

@@ -182,6 +182,9 @@ class Playfield {
   int world_y(int slot) const;
   int facing(int slot) const;
   int state(int slot) const;
+  // True when the slot was loaded from the map. Stays true after the death fade
+  // (state 0xFE) so a kill target still counts. docs/formats/map-objects.md.
+  bool slot_seen(int slot) const;
   int hp(int slot) const;
   int max_hp(int slot) const;
   int cash(int slot) const;

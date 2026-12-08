@@ -295,6 +295,8 @@ struct SynthMap {
   std::string title = "TITLE";
   std::string briefing = "BRIEF";
   bool night = false;
+  bool have_settings = false;
+  std::array<uint8_t, 52> settings{};
   std::vector<uint8_t> trailing;
 };
 
@@ -411,6 +413,9 @@ inline std::vector<uint8_t> MakeMap(const SynthMap& map) {
   WriteU16(out, static_cast<uint16_t>(map.briefing.size()));
   out.insert(out.end(), map.briefing.begin(), map.briefing.end());
   std::vector<uint8_t> settings(52, 0);
+  if (map.have_settings) {
+    settings.assign(map.settings.begin(), map.settings.end());
+  }
   if (map.night) {
     settings[0x20] = 1;
   }
@@ -810,6 +815,82 @@ inline std::string WriteFightFixtures(const std::filesystem::path& root) {
     return err;
   }
   if (const std::string err = WriteText(root / "fight-camera.txt", camera); !err.empty()) {
+    return err;
+  }
+  return {};
+}
+
+// Campaign and skirmish fixtures. Synthetic maps only. m1 is won when red
+// stands on (3,3), which is where the player starts, so the first 16 ms tick
+// reaches. m2 is lost when yellow stands on (4,2).
+inline std::string WriteCampaignFixtures(const std::filesystem::path& root) {
+  std::error_code ec;
+  std::filesystem::create_directories(root / "res", ec);
+  std::filesystem::create_directories(root / "maps", ec);
+  if (ec) {
+    return "cannot create campaign fixture directories";
+  }
+  auto person = [](int slot, int cell_x, int cell_y, int owner, int hp, int cash) {
+    SynthUnit unit;
+    unit.slot = slot;
+    unit.x = static_cast<uint16_t>(cell_x * 33);
+    unit.y = static_cast<uint16_t>(cell_y * 33);
+    unit.owner = static_cast<uint8_t>(owner);
+    unit.hp = static_cast<int16_t>(hp);
+    unit.max_hp = static_cast<int16_t>(hp);
+    unit.cash = static_cast<uint16_t>(cash);
+    unit.type = 9;
+    return unit;
+  };
+  auto grid = [](SynthMap& map, const char* title, const char* briefing) {
+    map.w = 8;
+    map.h = 6;
+    map.play.assign(static_cast<size_t>(map.w * map.h), 0);
+    map.tileset = "day.til";
+    map.title = title;
+    map.briefing = briefing;
+    map.have_settings = true;
+  };
+
+  SynthMap first;
+  grid(first, "M1 REACH", "REACH THE CELL");
+  first.settings[0x1a] = 0;
+  first.settings[0x1b] = 3;
+  first.settings[0x1c] = 3;
+  first.units.push_back(person(0, 3, 3, 0, 40, 25));
+
+  SynthMap second;
+  grid(second, "M2 DEFEND", "KEEP THEM OUT");
+  second.settings[0x1a] = 1;
+  second.settings[0x1b] = 4;
+  second.settings[0x1c] = 2;
+  second.units.push_back(person(0, 2, 2, 0, 40, 10));
+  second.units.push_back(person(32, 4, 2, 1, 40, 5));
+
+  SynthMap mp;
+  grid(mp, "MP SKIRMISH", "SKIRMISH");
+  mp.settings[0x00] = 1;
+  mp.settings[0x03] = 1;
+  mp.units.push_back(person(0, 2, 2, 0, 40, 0));
+  mp.units.push_back(person(32, 5, 2, 1, 40, 0));
+
+  if (const std::string err = WriteBytes(root / "maps" / "m1.map", MakeMap(first)); !err.empty()) {
+    return err;
+  }
+  if (const std::string err = WriteBytes(root / "maps" / "m2.map", MakeMap(second)); !err.empty()) {
+    return err;
+  }
+  if (const std::string err = WriteBytes(root / "maps" / "mp1.map", MakeMap(mp)); !err.empty()) {
+    return err;
+  }
+  if (const std::string err = WriteText(root / "res" / "beatdown.cfg",
+                                        "[SYSTEM]\r\nDisplayFPS=1\r\nCampaign=beatdown.cpg\r\n");
+      !err.empty()) {
+    return err;
+  }
+  if (const std::string err = WriteText(root / "res" / "beatdown.cpg",
+                                        "[CAMPAIGN]\r\nnumMission=99\r\nm1=maps/m1.map\r\nm2=maps/m2.map\r\n");
+      !err.empty()) {
     return err;
   }
   return {};

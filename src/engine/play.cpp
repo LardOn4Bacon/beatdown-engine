@@ -1043,6 +1043,13 @@ int Playfield::state(int slot) const {
   return actors_[static_cast<size_t>(slot)].state;
 }
 
+bool Playfield::slot_seen(int slot) const {
+  if (slot < 0 || slot >= static_cast<int>(actors_.size())) {
+    return false;
+  }
+  return actors_[static_cast<size_t>(slot)].seen;
+}
+
 bool Playfield::running(int slot) const {
   if (slot < 0 || slot >= static_cast<int>(actors_.size())) {
     return false;

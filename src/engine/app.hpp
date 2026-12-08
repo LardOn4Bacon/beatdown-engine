@@ -17,6 +17,8 @@ struct Options {
   std::string bindings_path;
   std::string anim_test;
   std::string script;
+  std::string menu_script;
+  std::string mission;
   bool headless = false;
   bool sim_set = false;
   int sim_ticks = 0;
