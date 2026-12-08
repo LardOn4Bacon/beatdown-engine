@@ -58,10 +58,10 @@ beatdown [--data DIR] [--windowed] [--headless] [--frames N]
          [--anim-test FILE] [--anim-bank N] [--script FILE]
          [--sim-ticks N] [--debug-log N]
          [--mission NAME] [--menu-script FILE]
-         [--music DIR] [--audio-test FILE] [--video-test FILE]
+         [--music DIR] [--audio-test FILE] [--video-test NAME]
 ```
 
-`--data` accepts the game root or the installer folder `Program_Executable_Files`. Names are matched without case. `--headless` uses SDL's dummy video driver. `--frames` exits after N frames (headless defaults to 1). `--screenshot` writes the logical frame, not the scaled window, as a PNG.
+`--data` accepts the game root or the installer folder `Program_Executable_Files`. Names are matched without case, including movies in `VIDIWELL/` and a music folder under the data directory. `--headless` uses SDL's dummy video driver. `--frames` exits after N frames (headless defaults to 1). `--screenshot` writes the logical frame, not the scaled window, as a PNG. `--video-test` takes a movie path or a bare name such as `HOT_B`. `--bench` accepts `--map` or `--mission`. `--audio-test` mixes CD track 2 from `--music` when that folder has one.
 
 `--viewer` opens the palette and sprite browser (also the VIEWER item on the placeholder menu). D-pad up and down change sprite, left and right change frame, shoulders change file, A plays and pauses, X and Y change palette, B goes back. A rear paddle, or Shift, skips 10 entries. The same actions are on the keyboard via `config/bindings.cfg` (arrows, brackets, Enter, Q, E, Backspace, Shift).
 

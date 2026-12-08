@@ -95,6 +95,7 @@ class AudioDevice {
 
 // Quarter-second mix of two tones at half SFX volume and a quiet music tone.
 // Written as 44100 Hz stereo 16-bit PCM. No device is opened.
-std::string WriteAudioTest(const std::string& path);
+// music_dir, when set, mixes CD track 2 from that folder into the same WAV.
+std::string WriteAudioTest(const std::string& path, const std::string& music_dir = {});
 
 }  // namespace bd

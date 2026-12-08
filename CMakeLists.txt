@@ -322,9 +322,24 @@ set_tests_properties(cli_headless PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;
 add_test(NAME audio_mix
   COMMAND beatdown --audio-test ${CMAKE_CURRENT_BINARY_DIR}/audio-mix.wav
 )
+add_test(NAME mission_bench
+  COMMAND beatdown
+    --headless
+    --data ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    --mission maps/sample.map
+    --bench 2
+)
+set_tests_properties(mission_bench PROPERTIES
+  DEPENDS gen_fixtures
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+)
 add_test(NAME video_missing
   COMMAND bash ${CMAKE_SOURCE_DIR}/tests/video_fail.sh
     $<TARGET_FILE:beatdown>
     ${CMAKE_CURRENT_BINARY_DIR}/no-such-video.smk
     ${CMAKE_CURRENT_BINARY_DIR}/video-missing.png
 )
+add_test(NAME video_name
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/video_name.sh $<TARGET_FILE:beatdown>
+)
+set_tests_properties(video_name PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")

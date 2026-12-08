@@ -1,5 +1,8 @@
 #include "engine/mixer.hpp"
 
+#include "engine/log.hpp"
+#include "engine/music.hpp"
+
 #include <SDL.h>
 
 #include <algorithm>
@@ -103,7 +106,11 @@ void Mixer::BindSfx(SfxId id, PcmBuffer pcm, int copies) {
 void Mixer::ClearSfx() {
   std::lock_guard<std::mutex> lock(mu_);
   for (Bank& bank : bank_) {
-    bank = {};
+    bank.pcm = {};
+    bank.copies = 1;
+    for (Copy& voice : bank.voice) {
+      voice = {};
+    }
   }
 }
 
@@ -341,16 +348,25 @@ void AudioDevice::Close() {
   mixer_ = nullptr;
 }
 
-std::string WriteAudioTest(const std::string& path) {
+std::string WriteAudioTest(const std::string& path, const std::string& music_dir) {
   Mixer mixer;
   mixer.SetSfxVolume(50);
-  mixer.SetMusicVolume(25);
+  mixer.SetMusicVolume(100);
   const int frames = Mixer::kRate / 4;
   mixer.BindSfx(SfxId::Click, Tone(Mixer::kRate, frames, 8000, 440));
   mixer.BindSfx(SfxId::Whoosh, Tone(Mixer::kRate, frames, 6000, 660));
   mixer.PlaySfx(SfxId::Click);
   mixer.PlaySfx(SfxId::Whoosh);
-  mixer.SetMusic(Tone(Mixer::kRate, frames, 4000, 220), false);
+  if (!music_dir.empty()) {
+    MusicSession session;
+    session.Open(music_dir);
+    session.PlayNumber(mixer, kMenuTrack, false);
+    if (!mixer.music_active()) {
+      Log("audio-test: track " + std::to_string(kMenuTrack) + " was not mixed from " + music_dir);
+    }
+  } else {
+    mixer.SetMusic(Tone(Mixer::kRate, frames, 4000, 220), false);
+  }
   PcmBuffer out;
   out.rate = Mixer::kRate;
   out.channels = Mixer::kChannels;

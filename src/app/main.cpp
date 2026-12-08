@@ -18,7 +18,7 @@ void PrintUsage() {
       << "                [--anim-test FILE] [--anim-bank N] [--script FILE]\n"
       << "                [--sim-ticks N] [--debug-log N]\n"
       << "                [--mission NAME] [--menu-script FILE]\n"
-      << "                [--music DIR] [--audio-test FILE] [--video-test FILE]\n"
+      << "                [--music DIR] [--audio-test FILE] [--video-test NAME]\n"
       << "\n"
       << "Point --data at a folder of Beatdown files you legally own. The folder may be\n"
       << "the game root or Program_Executable_Files. --viewer browses palettes and sprites.\n"
@@ -29,6 +29,7 @@ void PrintUsage() {
       << "          --map PATH --units on --headless --camera X,Y --screenshot OUT\n"
       << "          --map PATH --units on --headless --overview OUT --overview-scale N\n"
       << "          --map PATH --units on --headless --bench N\n"
+      << "          --mission NAME --headless --bench N\n"
       << "          --data DIR --anim-test OUT --anim-bank N --anim-time MS\n"
       << "          --map PATH --units on --headless --script FILE --screenshot OUT\n"
       << "          --map PATH --units on --headless --sim-ticks N --screenshot OUT\n"
@@ -36,7 +37,7 @@ void PrintUsage() {
       << "          --data DIR --mission NAME --headless --sim-ticks N\n"
       << "          --data DIR --menu-script FILE --headless\n"
       << "          --audio-test OUT.wav\n"
-      << "          --video-test FILE --frames N --screenshot OUT.png\n";
+      << "          --video-test NAME --frames N --screenshot OUT.png\n";
 }
 
 bool ParseCamera(const std::string& text, int& x, int& y) {
@@ -253,8 +254,13 @@ int main(int argc, char** argv) {
     PrintUsage();
     return 2;
   }
-  if ((!options.overview.empty() || options.bench_set || options.overview_scale > 0) && options.map.empty()) {
-    bd::Log("--overview, --overview-scale, and --bench require --map");
+  if ((options.overview.empty() == false || options.overview_scale > 0) && options.map.empty()) {
+    bd::Log("--overview and --overview-scale require --map");
+    PrintUsage();
+    return 2;
+  }
+  if (options.bench_set && options.map.empty() && options.mission.empty()) {
+    bd::Log("--bench requires --map or --mission");
     PrintUsage();
     return 2;
   }

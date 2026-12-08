@@ -44,26 +44,61 @@ std::optional<std::string> ExeDir() {
   return std::filesystem::path(buf).parent_path().string();
 }
 
-std::string ResolveMusicDir(const Options& options) {
+std::string CaseFoldDirectory(const std::string& raw, const std::string& data_root) {
+  if (raw.empty()) {
+    return raw;
+  }
+  std::error_code ec;
+  if (std::filesystem::is_directory(raw, ec) && !ec) {
+    return raw;
+  }
+  if (std::filesystem::path(raw).is_absolute()) {
+    return raw;
+  }
+  auto under = [](const std::string& base, const std::string& relative) -> std::string {
+    if (base.empty()) {
+      return {};
+    }
+    const ResolvedPath hit = ResolveDataFile(base, relative);
+    if (!hit.error.empty()) {
+      return {};
+    }
+    std::error_code dir_ec;
+    if (std::filesystem::is_directory(hit.path, dir_ec) && !dir_ec) {
+      return hit.path;
+    }
+    return {};
+  };
+  if (const std::string hit = under(data_root, raw); !hit.empty()) {
+    return hit;
+  }
+  if (const std::string hit = under(".", raw); !hit.empty()) {
+    return hit;
+  }
+  return raw;
+}
+
+std::string ResolveMusicDir(const Options& options, const std::string& data_root) {
+  std::string raw;
   if (!options.music_dir.empty()) {
-    return options.music_dir;
-  }
-  if (const char* env = std::getenv("BEATDOWN_MUSIC")) {
+    raw = options.music_dir;
+  } else if (const char* env = std::getenv("BEATDOWN_MUSIC")) {
     if (env[0] != '\0') {
-      return env;
+      raw = env;
     }
   }
-  const std::string from_cwd = ReadConfFile("beatdown.conf", "music");
-  if (!from_cwd.empty()) {
-    return from_cwd;
+  if (raw.empty()) {
+    raw = ReadConfFile("beatdown.conf", "music");
   }
-  if (const std::optional<std::string> exe = ExeDir()) {
-    const std::string from_exe = ReadConfFile(*exe + "/beatdown.conf", "music");
-    if (!from_exe.empty()) {
-      return from_exe;
+  if (raw.empty()) {
+    if (const std::optional<std::string> exe = ExeDir()) {
+      raw = ReadConfFile(*exe + "/beatdown.conf", "music");
     }
   }
-  return ReadConfFile(ConfigDir() + "/settings.cfg", "music");
+  if (raw.empty()) {
+    raw = ReadConfFile(ConfigDir() + "/settings.cfg", "music");
+  }
+  return CaseFoldDirectory(raw, data_root);
 }
 
 struct AudioOut {
@@ -293,9 +328,21 @@ struct SdlSession {
 
 } // namespace
 
+std::string DataPayload(const Options& options) {
+  if (options.data_dir.empty()) {
+    return {};
+  }
+  const DataRoot root = ResolveDataRoot(options.data_dir);
+  if (!root.error.empty()) {
+    return {};
+  }
+  return root.path;
+}
+
 int Run(const Options& options) {
   if (!options.audio_test.empty()) {
-    const std::string error = WriteAudioTest(options.audio_test);
+    const std::string error =
+        WriteAudioTest(options.audio_test, ResolveMusicDir(options, DataPayload(options)));
     if (!error.empty()) {
       Log(error);
       return 1;
@@ -304,8 +351,32 @@ int Run(const Options& options) {
     return 0;
   }
   if (!options.video_test.empty()) {
+    std::string movie = options.video_test;
+    std::error_code movie_ec;
+    if (!std::filesystem::is_regular_file(movie, movie_ec) || movie_ec) {
+      const std::string root = DataPayload(options);
+      if (!root.empty()) {
+        const ResolvedPath direct = ResolveDataFile(root, movie);
+        std::error_code direct_ec;
+        if (direct.error.empty() && std::filesystem::is_regular_file(direct.path, direct_ec) && !direct_ec) {
+          movie = direct.path;
+        }
+      }
+      if (!std::filesystem::is_regular_file(movie, movie_ec) || movie_ec) {
+        const std::string base = std::filesystem::path(movie).filename().string();
+        std::string found = FindMovie(root, base.c_str());
+        if (found.empty() && base.find('.') == std::string::npos) {
+          found = FindMovie(root, (base + ".SMK").c_str());
+        }
+        if (found.empty()) {
+          Log("video-test: " + options.video_test + " was not found");
+          return 1;
+        }
+        movie = found;
+      }
+    }
     const int frames = options.frames > 0 ? options.frames : 1;
-    const std::string error = WriteVideoTest(options.video_test, frames, options.screenshot);
+    const std::string error = WriteVideoTest(movie, frames, options.screenshot);
     if (!error.empty()) {
       Log(error);
       return 1;
@@ -498,7 +569,7 @@ int Run(const Options& options) {
   }
   if (options.bench_set) {
     if (!maps.renderer().loaded()) {
-      Log("bench needs a map");
+      Log("bench needs a map or a mission");
       return 1;
     }
     BenchStats stats;
@@ -709,7 +780,7 @@ int Run(const Options& options) {
   }
 
   using clock = std::chrono::steady_clock;
-  const std::string music_dir = ResolveMusicDir(options);
+  const std::string music_dir = ResolveMusicDir(options, payload);
   Mixer mixer;
   AudioDevice audio_out;
   const std::string audio_error = audio_out.Open(mixer);

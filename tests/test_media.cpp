@@ -173,7 +173,7 @@ void TestMusicPick() {
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
   {
-    std::ofstream(dir / "track02.wav") << "x";
+    std::ofstream(dir / "TRACK02.WAV") << "x";
     std::ofstream(dir / "note.txt") << "no";
     std::ofstream(dir / "song.ogg") << "x";
   }
@@ -228,6 +228,35 @@ void TestSettings() {
   std::filesystem::remove_all(dir);
 }
 
+void TestAudioTestMusic() {
+  const auto root = std::filesystem::temp_directory_path() / "beatdown-audio-test-music";
+  std::filesystem::remove_all(root);
+  const auto quiet = root / "quiet";
+  const auto loud = root / "loud";
+  std::filesystem::create_directories(quiet);
+  std::filesystem::create_directories(loud);
+  const int frames = bd::Mixer::kRate / 4;
+  bd::PcmBuffer tone = Constant(bd::Mixer::kRate, frames, bd::Mixer::kChannels, 0);
+  CHECK(bd::WriteWav((quiet / "TRACK02.WAV").string(), tone).empty());
+  tone = Constant(bd::Mixer::kRate, frames, bd::Mixer::kChannels, 16000);
+  CHECK(bd::WriteWav((loud / "TRACK02.WAV").string(), tone).empty());
+  const auto quiet_out = root / "quiet.wav";
+  const auto loud_out = root / "loud.wav";
+  CHECK(bd::WriteAudioTest(quiet_out.string(), quiet.string()).empty());
+  CHECK(bd::WriteAudioTest(loud_out.string(), loud.string()).empty());
+  bd::PcmBuffer quiet_pcm;
+  bd::PcmBuffer loud_pcm;
+  const auto read = [](const std::filesystem::path& path, bd::PcmBuffer& pcm) {
+    std::ifstream in(path, std::ios::binary);
+    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return bd::ReadWav(bytes.data(), bytes.size(), pcm);
+  };
+  CHECK(read(quiet_out, quiet_pcm).empty());
+  CHECK(read(loud_out, loud_pcm).empty());
+  CHECK(quiet_pcm.samples != loud_pcm.samples);
+  std::filesystem::remove_all(root);
+}
+
 void TestSmackerFailure() {
   bd::SmackerMovie movie;
   const std::string missing = movie.Open("/no/such/beatdown-movie.smk");
@@ -236,12 +265,36 @@ void TestSmackerFailure() {
   const auto path = std::filesystem::temp_directory_path() / "beatdown-bad.smk";
   {
     std::ofstream out(path, std::ios::binary);
-    const char junk[] = "this is not a smacker file, it is only a short fixture";
+    const char junk[] = "SMK2not-a-real-movie";
     out.write(junk, sizeof junk - 1);
   }
   bd::SmackerMovie bad;
   CHECK(!bad.Open(path.string()).empty());
   CHECK(!bad.open());
+  {
+    std::ofstream out(path, std::ios::binary);
+    const unsigned char header[] = {'S', 'M', 'K', '2', 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0};
+    out.write(reinterpret_cast<const char*>(header), sizeof header);
+  }
+  bd::SmackerMovie partial;
+  CHECK(!partial.Open(path.string()).empty());
+  CHECK(!partial.open());
+  {
+    std::vector<unsigned char> header(104, 0);
+    header[0] = 'S';
+    header[1] = 'M';
+    header[2] = 'K';
+    header[3] = '2';
+    header[4] = 1;
+    header[8] = 1;
+    header[12] = 1;
+    header[16] = 1;
+    std::ofstream out(path, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(header.data()), static_cast<std::streamsize>(header.size()));
+  }
+  bd::SmackerMovie allocated;
+  CHECK(!allocated.Open(path.string()).empty());
+  CHECK(!allocated.open());
   const auto png = std::filesystem::temp_directory_path() / "beatdown-bad-frame.png";
   CHECK(!bd::WriteVideoTest(path.string(), 1, png.string()).empty());
   CHECK(!std::filesystem::exists(png));
@@ -254,6 +307,7 @@ int TestMedia() {
   TestMixer();
   TestSpec();
   TestMusicPick();
+  TestAudioTestMusic();
   TestSettings();
   TestSmackerFailure();
   return g_failed;

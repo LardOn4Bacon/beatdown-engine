@@ -18,7 +18,7 @@ dnf install -y --setopt=install_weak_deps=False \
   libXrandr-devel libXScrnSaver-devel libXrender-devel \
   libdrm-devel mesa-libgbm-devel mesa-libEGL-devel mesa-libGL-devel \
   pulseaudio-libs-devel alsa-lib-devel \
-  patchelf binutils file which curl ca-certificates tar gzip
+  patchelf binutils file which curl ca-certificates tar gzip desktop-file-utils
 
 sdl_ver=2.32.10
 curl -fL --retry 3 -o /tmp/SDL2.tar.gz \
@@ -114,6 +114,7 @@ cp build/beatdown "$stage/beatdown"
 cp config/bindings.cfg "$stage/bindings.cfg"
 cp launch-beatdown.sh "$stage/launch-beatdown.sh"
 cp packaging/beatdown.desktop "$stage/beatdown.desktop"
+desktop-file-validate packaging/beatdown.desktop "$stage/beatdown.desktop"
 cp beatdown.conf.example "$stage/beatdown.conf.example"
 cp docs/DEVICE.md "$stage/DEVICE.md"
 chmod +x "$stage/beatdown" "$stage/launch-beatdown.sh"

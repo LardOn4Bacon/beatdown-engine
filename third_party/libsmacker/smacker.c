@@ -856,7 +856,11 @@ static smk smk_open_generic(const unsigned char m, union smk_read_t fp, unsigned
 
 	return s;
 error:
-	smk_free(hufftree_chunk);
+	/* Local fix: a failed open must free only pointers that were set.
+	   smk_free() asserts that its argument is non-NULL, and a short or
+	   broken SMK2 header reaches here before the hufftree chunk exists. */
+	if (hufftree_chunk)
+		smk_free(hufftree_chunk);
 	smk_close(s);
 	return NULL;
 }
@@ -949,7 +953,8 @@ void smk_close(smk s)
 		if (s->video.tree[u].tree) free(s->video.tree[u].tree);
 	}
 
-	smk_free(s->video.frame);
+	if (s->video.frame)
+		smk_free(s->video.frame);
 
 	/* free audio sub-components */
 	for (u = 0; u < 7; u++) {
@@ -957,26 +962,31 @@ void smk_close(smk s)
 			smk_free(s->audio[u].buffer);
 	}
 
-	smk_free(s->keyframe);
-	smk_free(s->frame_type);
+	if (s->keyframe)
+		smk_free(s->keyframe);
+	if (s->frame_type)
+		smk_free(s->frame_type);
 
 	if (s->mode == SMK_MODE_DISK) {
 		/* disk-mode */
 		if (s->source.file.fp)
 			fclose(s->source.file.fp);
 
-		smk_free(s->source.file.chunk_offset);
+		if (s->source.file.chunk_offset)
+			smk_free(s->source.file.chunk_offset);
 	} else {
 		/* mem-mode */
 		if (s->source.chunk_data != NULL) {
 			for (u = 0; u < (s->f + s->ring_frame); u++)
-				smk_free(s->source.chunk_data[u]);
+				if (s->source.chunk_data[u])
+					smk_free(s->source.chunk_data[u]);
 
 			smk_free(s->source.chunk_data);
 		}
 	}
 
-	smk_free(s->chunk_size);
+	if (s->chunk_size)
+		smk_free(s->chunk_size);
 	smk_free(s);
 }
 
@@ -1704,10 +1714,8 @@ static char smk_render(smk s)
 	return 0;
 error:
 
-	if (s->mode == SMK_MODE_DISK) {
-		/* Remember that buffer we allocated?  Trash it */
+	if (s->mode == SMK_MODE_DISK && buffer)
 		smk_free(buffer);
-	}
 
 	return -1;
 }
