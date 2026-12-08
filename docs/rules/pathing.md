@@ -98,7 +98,7 @@ If byte +1 of the tile def is non-zero, the tracer uses the next def (idx+1) ins
 - `0x4203d0(from, target)`: of the target's 8 neighbours that are free and enterable from the target under the edge rules, it returns the one with the smallest squared distance to `from`. It returns 0 if there is none.
 - `0x41fff0`: used to approach another unit. It tries the target's neighbours in NW..W order and takes the first one the search reaches.
 - `0x41fd20`: the first free, enterable neighbour of a cell, in NW..W order.
-- **Moving targets:** a unit doesn't follow a moving target by itself. AI and attack logic re-issue a path on each think pass, with the retry counters from `ai.md`. **Guess:** the player's attack order re-paths the same way, through the attack command handler. Confirm by tracing the 0x11/0x12 order handlers.
+- **Moving targets:** a player's units never follow a moving target. A player attack order fixes the target cell at click time and plans a walk once (see [combat.md](combat.md) section 2). Computer-run units re-path each time they are standing and out of range or sight, up to 10 times per order (combat.md section 2.4).
 
 ## 6. Idle-cycle pause (unit table word 6, offset 0x0c)
 
@@ -117,5 +117,4 @@ This is covered in `units.md` §4 and restated exactly here:
 ## Open guesses
 
 1. Tile def byte +1 switching the sight test to def idx+1 (an open/animated state?). Confirm by finding the writer of def byte +1.
-2. How the player attack order follows a moving target (section 5). Confirm with the 0x11/0x12 order handlers.
-3. When two units become ready to step on the same tick, update order (unit slot ascending) decides who gets the cell. This is inferred from the update loop walking slots in order. Confirm by tracing `0x421630` / `0x421c90` end to end.
+2. When two units become ready to step on the same tick, update order (unit slot ascending) decides who gets the cell. This is inferred from the update loop walking slots in order. Confirm by tracing `0x421630` / `0x421c90` end to end.

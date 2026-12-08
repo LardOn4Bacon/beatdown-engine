@@ -20,9 +20,62 @@ Positions are world pixels, 33 per cell (cell = pos / 33, cell centre = cell*33 
 
 ## 2. Starting an attack
 
-- Player order (Ctrl+click, `0x40e8b0`): every selected member that isn't already attacking drops its path and starts **one** attack cycle at the clicked unit's cell, or at the clicked cell if no unit was clicked (`0x40e750`). Ranged units fire from where they stand. There is no range gate on the order itself. **Guess:** the player must click again to keep firing. No auto-repeat for player units was found (AI and cop units re-issue attacks themselves, see [ai.md](ai.md)).
-- Closing in (`0x40ca30`, used by AI, cops and retaliation): if the target is farther than **231 px** (7 cells) on either axis (53 px for melee class 7), the unit paths toward it and does not attack yet. Otherwise it starts an attack. Units with class 0, units with hp <= 0, and units with an order above `0x14` (for example cuffed) cannot be told to attack.
-- During the attack the unit turns to face the target cell at every think tick (`0x40ccb0`).
+### 2.1 The player order: one cycle per click
+
+The attack command is **Ctrl + left click** with a selection (cursor mode 5, built at `0x411a37`; the click is handled in `0x411bd0`, which calls `0x40e8b0`). The click names either a unit (the first unit whose screen rectangle holds the cursor, any owner) or just a cell. Nothing in the order filters by owner, range, ammo or target state.
+
+`0x40e8b0` walks the selection list. For each member:
+
+1. It skips the member if its attack flag (`+0x23`) is already set.
+2. It skips the member if the member has a path whose **final cell is less than 2.0 cells (Euclid, in cells) from the clicked cell**. That keeps a melee unit that is already walking to the target from being reset.
+3. Otherwise it cuts the path down to the step in progress (`0x40c9e0`: the unit finishes the cell it is entering, then stops) and starts the attack (`0x40e750`; the network variant `0x40e7d0` also sends a sync message): state 3, attack flag on, frame 0, **target cell = the clicked unit's cell, or the clicked cell**. If a unit was clicked its pointer goes into `+0x28`, but nothing in the player's cycle reads it.
+
+The cycle then runs from the think routine (`0x40ccb0`, driven from `0x421c90`) once the unit has no path. It fires at the **cell stored at click time**. The target is not tracked, so if it walks away before the shot, the shot goes where it was (bullets still fly the full 350 px past that cell, section 3). The cycle's frame timing is in [units.md](units.md) section 4.
+
+**It does not repeat.** When the frame passes 7 the unit goes to state 0 and the target cell is cleared (`0x40ccb0`). Nothing re-issues the order for a player unit. In `0x421c90` a unit owned by the local player does only two things: walk if it has a path, otherwise run the attack cycle if a target cell is set. Auto-targeting (`0x421a00`) and the order handlers `0x401df0` / `0x401ad0` are called only for computer-run gangs (a gang whose gang-block `+0x2c` flag is set; see [ai.md](ai.md)).
+
+What ends a player cycle early, all of them in `0x40ccb0` and its class routines:
+
+| end | what happens |
+|---|---|
+| frame passes 7 | normal end. State 0, target cell cleared |
+| ammo too low (classes 1-4) | cancel at once (`0x40c9a0`: state 0, frame 0, target cleared, click sound for the local player). The ammo check runs on every think tick, not only frame 0, so a class 2 or 3 unit that has just fired its last round stops the cycle early |
+| melee target not adjacent, or a wall edge in the way | the unit is sent walking and the attack is cancelled (section 6) |
+| new Ctrl+click | allowed once the class's "stop" frame has cleared the attack flag (stop frames, units.md section 4: class 1 and melee 3, class 2 4, class 3 5, classes 4 and 5 6, class 6 7). It restarts at frame 0 on the new cell |
+| the unit dies | the update loop runs the death routine instead |
+
+Nothing in the player cycle looks at the target's death, distance, sight or cuffed state. A shot at a dead target's cell is just a shot.
+
+**Click-spam quirk (follows from the code, not played):** a click while the attack flag is clear (after the stop frame, before frame 7) restarts the cycle at frame 0. So clicking repeatedly shortens the effective cycle, e.g. class 1 can go from 8 frames to 4 (shot at frame 2, click at frame 3, next shot at frame 2 again). Confirm by clicking rapidly in the original and timing shots.
+
+**Retaliation:** a player unit that is idle (state 0, no attack flag) and is hit by another owner starts one cycle at the attacker (`0x40cb20`, then `0x40e750`). One cycle only, same rules as above.
+
+### 2.2 Computer-run units and cops
+
+Computer-run gangs and cops use the order handlers instead, and those do repeat. See [ai.md](ai.md) and section 2.4 below.
+
+### 2.3 Closing in (`0x40ca30`)
+
+Used when a computer-run unit, cop or retaliator is given a target. If the target is farther than **231 px** (7 cells) on either axis (**53 px**, about 1.6 cells, for melee class 7), the unit paths toward it (`0x41fff0`, nearest reachable free neighbour of the target's current cell) and does not attack yet. Otherwise it starts an attack. Units with class 0, units with hp <= 0, and units with an order above `0x14` (for example cuffed) cannot be told to attack. On success it sets order `0x12`, target pointer `+0x28`, and resets the retry counter (`+0x2e`) to 1.
+
+### 2.4 Group attack
+
+**Player group.** One Ctrl+click gives **every** selected member its own attack order on the **same target cell**, in selection-list order, each by the rules in 2.1. There is no group leader and no shared state. Consequences:
+
+- Ranged members each shoot from where they stand. Each bullet flies from its own position toward the cell (350 px long), so members who stand in different spots fire along different lines.
+- Melee members each check adjacency on their own at frame 0. A member that isn't adjacent picks the free neighbour of the target nearest to itself and walks there (section 6). The choice only looks at which cells are occupied right now, with no reservation, so two members that decide before either has arrived can pick the same neighbour. The second then runs into the normal blocked-step rules in [pathing.md](pathing.md).
+- Members already attacking, or already walking to within 2 cells of the click, are skipped (2.1 steps 1 and 2). The others in the group still get the order.
+- **No re-pathing after the click.** The cell is fixed at click time, the walk is planned once, and nobody follows a moving target. After a melee member arrives it stands idle (section 6) until the player clicks again.
+
+**Computer-run group.** Each member holds its own order `0x12` and target pointer; nothing is shared. Each time a member is standing (state 0) with that order, `0x401df0` runs:
+
+- target hp <= 0: the order and target are dropped;
+- target within **350 px** (310 for Illinator, type 3) and a clear line (`0x420a60`), and the unit isn't mid-cycle: ammo := 20 and a new cycle starts at the target's **current** cell (`0x40e9a0`). This is the repeat. It applies to melee units as well, which gives the walk-then-strike loop (section 6);
+- otherwise: the retry counter `+0x2e` goes up by 1. If it was already above 10 the order is dropped. If not, the unit re-paths to the nearest reachable free neighbour of the target's **current** cell (`0x41fff0`) and keeps the order.
+
+So a computer-run unit re-paths each time it is standing and out of range or out of sight, as soon as its last walk ends (path end or blocked stop, see pathing.md section 4). There is no timer. The counter only resets when a new order is given (`0x40ca30`, `0x421a00`), so successful attack cycles don't reset it: **10 re-paths in total per order**, and the 11th failing pass drops the order. A moving target is followed only through these passes. While the unit is mid-walk (state 1) or mid-cycle (state 3) it does not look at the target at all.
+
+Cops use `0x401ad0` with counters 9 (pursuit) and 15 (fight), see [ai.md](ai.md).
 
 ## 3. Shots and projectiles (`0x40df10` creates them, `0x40e260` moves them)
 
@@ -90,9 +143,15 @@ So a faithful engine hits **centre + N + NE + E**. An engine that wants the obvi
 
 ## 6. Melee (class 7, `0x40d7e0`)
 
-- Frame 0: the target cell must be within 1 cell (Chebyshev), with no wall edge between the attacker and the cell it faces (`0x40ea60` checks the cell edge flags). Otherwise the unit paths next to the target and the attack is cancelled.
+- **Frame 0 (the reach check).** The target cell (`+0x3a`) must be within 1 cell on both axes (Chebyshev), and `0x40ea60` must find no wall edge between the attacker and the neighbouring cell in the direction it faces (it returns 0 for a clear way; a 0x40 opening flag cancels an edge wall here, see [pathing.md](pathing.md) section 1). If both hold, the swing carries on.
+- **If the check fails**, the unit sets off toward the target, and the attack is cancelled:
+  - destination = the target cell itself if it is empty (the order was a click on ground); if it holds a unit, the free neighbour of the target nearest the attacker (`0x4203d0`);
+  - it paths there (`0x41dab0`), then clears the attack flag, state, target cell and frame, whether or not the path search succeeded;
+  - if there is no free neighbour (`0x4203d0` returns 0), nothing is cancelled. The unit stays in its cycle and swings at the cell it faces on frame 3 (**guess** that this is rarely seen; confirm by surrounding a target with units and ordering a melee attack).
+- **On arrival, a player unit does not strike.** The walk ends, the unit goes idle, and the attack was already cancelled. The player has to Ctrl+click again. The walk was planned toward the cell stored at click time, so if the target moved meanwhile the unit still goes to that old neighbour and stands there.
+- **On arrival, a computer-run unit or cop does strike.** Its order `0x12` is still set, so when the walk ends the order handler (`0x401df0`, within 350 px with a clear line) starts a new cycle at the target's current cell (`0x40e9a0`). Frame 0 then passes the reach check, and it swings. If the target moved away meanwhile, it fails the check again and re-paths (section 2.4, counter limit).
 - Frame 2: swing sound.
-- Frame 3: the strike hits whoever stands in the **cell the attacker faces** (`0x41ed40`), which is not necessarily the original target. Nothing happens if that cell is empty or the unit there is already dead. Hit sounds differ: one for type 2 (Queen B), one for types 7 and 8, none for the rest.
+- Frame 3: the strike hits whoever stands in the **cell the attacker faces** (`0x41ed40`), which is not necessarily the original target. Nothing happens if that cell is empty or the unit there is already dead. Damage applies to any owner. Hit sounds differ: one for type 2 (Queen B), one for types 7 and 8, none for the rest.
 
 ## 7. Kills and score credit (`0x40edc0`)
 
@@ -110,7 +169,7 @@ The score formula that uses these tallies is in [economy.md](economy.md).
 
 ## 8. Ammo
 
-- Classes 1-4 check ammo at frame 0 (1, 2, 3 and 1 rounds needed). If there isn't enough, the attack is cancelled. Each shot takes 1.
+- Classes 1-4 need 1, 2, 3 and 1 rounds. The check runs on every think tick of the cycle (`0x40ccb0`), and if there isn't enough the attack is cancelled on the spot. Each shot takes 1. A player unit with no ammo just cancels every order. Nothing reloads it.
 - Classes 5 (Illinator) and 6 (Shredda) are unlimited. Their byte still counts down and wraps, and the panel hides it.
 - Melee uses none.
 - Buying ammo: see [economy.md](economy.md).
@@ -118,6 +177,9 @@ The score formula that uses these tallies is in [economy.md](economy.md).
 
 ## 9. Open guesses
 
-- Whether player units auto-repeat attacks. Confirm by holding an attack order in the original and counting cycles.
+- Click-spam restart (section 2.1): the code allows a restart once the stop frame has cleared the attack flag. Confirm by clicking rapidly in the original and timing the shots.
+- A player unit ordered while mid-step: the walking code (`0x417c90`, `0x417e30`) sets the sprite state back to 0 or 1, and nothing sets state 3 again when the cycle starts after the step. So it may fire while drawn as idle. Confirm by ordering a walking unit to shoot and watching the sprite. This affects drawing only.
+- The first unit whose screen rectangle holds the cursor (list at `0x4a7380`) is the target. Whether that list holds all units or only visible enemies, and in what order, is not decoded.
 - Flight time after a wall clip, and whether the impact effect counts frames or ms.
 - The fire-bomb neighbour bug is real code. Whether the original really plays that way can be confirmed by throwing a bomb at a group standing south-west of the target.
+- Whether melee members in a player group pick the same neighbour in practice. Inferred from the code (no reservation). Confirm by ordering three melee units to hit one target from the same side.
