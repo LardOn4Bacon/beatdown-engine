@@ -57,6 +57,19 @@ if ! has_flag --data "$@"; then
   fi
 fi
 
+if ! has_flag --movies "$@"; then
+  movies=${BEATDOWN_MOVIES:-}
+  if [ -z "$movies" ]; then
+    movies=$(conf_value "$ROOT/beatdown.conf" movies)
+  fi
+  if [ -z "$movies" ]; then
+    movies=$(conf_value "$SETTINGS" movies)
+  fi
+  if [ -n "$movies" ]; then
+    set -- --movies "$movies" "$@"
+  fi
+fi
+
 if ! has_flag --music "$@"; then
   music=${BEATDOWN_MUSIC:-}
   if [ -z "$music" ]; then

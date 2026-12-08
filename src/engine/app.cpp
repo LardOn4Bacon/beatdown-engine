@@ -101,6 +101,29 @@ std::string ResolveMusicDir(const Options& options, const std::string& data_root
   return CaseFoldDirectory(raw, data_root);
 }
 
+std::string ResolveMoviesDir(const Options& options, const std::string& data_root) {
+  std::string raw;
+  if (!options.movies_dir.empty()) {
+    raw = options.movies_dir;
+  } else if (const char* env = std::getenv("BEATDOWN_MOVIES")) {
+    if (env[0] != '\0') {
+      raw = env;
+    }
+  }
+  if (raw.empty()) {
+    raw = ReadConfFile("beatdown.conf", "movies");
+  }
+  if (raw.empty()) {
+    if (const std::optional<std::string> exe = ExeDir()) {
+      raw = ReadConfFile(*exe + "/beatdown.conf", "movies");
+    }
+  }
+  if (raw.empty()) {
+    raw = ReadConfFile(ConfigDir() + "/settings.cfg", "movies");
+  }
+  return CaseFoldDirectory(raw, data_root);
+}
+
 struct AudioOut {
   Mixer* mixer = nullptr;
   int cam_x = 0;
@@ -124,9 +147,32 @@ void CueMixer(void* user, SfxId id, bool positional, int tile_x, int tile_y) {
   audio->mixer->PlaySfx(id, static_cast<float>(pan.left), static_cast<float>(pan.right), false);
 }
 
-std::string FindMovie(const std::string& root, const char* name) {
-  if (root.empty() || name == nullptr) {
+std::string MovieInDir(const std::string& directory, const char* name) {
+  if (directory.empty() || name == nullptr) {
     return {};
+  }
+  const ResolvedPath hit = FindFileInDir(directory, name);
+  if (!hit.error.empty()) {
+    return {};
+  }
+  return hit.path;
+}
+
+std::string FindMovie(const std::string& root, const std::string& movies_dir, const char* name) {
+  if (name == nullptr) {
+    return {};
+  }
+  if (const std::string direct = MovieInDir(movies_dir, name); !direct.empty()) {
+    return direct;
+  }
+  if (root.empty()) {
+    return {};
+  }
+  const ResolvedPath vidiwell = FindNamedDir(root, "VIDIWELL");
+  if (vidiwell.error.empty()) {
+    if (const std::string there = MovieInDir(vidiwell.path, name); !there.empty()) {
+      return there;
+    }
   }
   const DataDirList found = FindFilesNamed(root, name);
   if (!found.error.empty() || found.files.empty()) {
@@ -364,9 +410,10 @@ int Run(const Options& options) {
       }
       if (!std::filesystem::is_regular_file(movie, movie_ec) || movie_ec) {
         const std::string base = std::filesystem::path(movie).filename().string();
-        std::string found = FindMovie(root, base.c_str());
+        const std::string movies = ResolveMoviesDir(options, root);
+        std::string found = FindMovie(root, movies, base.c_str());
         if (found.empty() && base.find('.') == std::string::npos) {
-          found = FindMovie(root, (base + ".SMK").c_str());
+          found = FindMovie(root, movies, (base + ".SMK").c_str());
         }
         if (found.empty()) {
           Log("video-test: " + options.video_test + " was not found");
@@ -781,6 +828,7 @@ int Run(const Options& options) {
 
   using clock = std::chrono::steady_clock;
   const std::string music_dir = ResolveMusicDir(options, payload);
+  const std::string movies_dir = ResolveMoviesDir(options, payload);
   Mixer mixer;
   AudioDevice audio_out;
   const std::string audio_error = audio_out.Open(mixer);
@@ -799,7 +847,12 @@ int Run(const Options& options) {
     LoadSoundBank(payload, mixer);
   }
   SmackerMovie video;
-  int intro_step = (shell.skip_intro() || options.viewer || maps.active) ? kStartupMovieCount : 0;
+  // A headless script or mission must not play startup movies. Decoding one
+  // spends frames before the sim and the script clock, so the same script
+  // diverges when VIDIWELL is present.
+  const bool skip_startup = shell.skip_intro() || options.viewer || maps.active ||
+                            (options.headless && (!options.script.empty() || !options.mission.empty()));
+  int intro_step = skip_startup ? kStartupMovieCount : 0;
   int intro_on = -1;
   bool intro_music = false;
   bool ending_tried = false;
@@ -1262,7 +1315,7 @@ int Run(const Options& options) {
     audio_hub.cam_x = static_cast<int>(std::floor(maps.cam_x));
     audio_hub.cam_y = static_cast<int>(std::floor(maps.cam_y));
     audio_hub.base_w = options.base_w;
-    if (maps.active && shell.screen == ShellScreen::Hidden) {
+    if (maps.active && shell.screen == ShellScreen::Hidden && !video.open()) {
       const int64_t step = (scripted || menu_scripted || options.sim_set)
                                ? kSimTickMs
                                : static_cast<int64_t>(std::llround(dt * 1000.0));
@@ -1281,7 +1334,10 @@ int Run(const Options& options) {
     mixer.SetSfxVolume(shell.sfx_volume());
     mixer.SetMusicVolume(shell.music_volume());
     const int64_t wall_ms = std::chrono::duration_cast<std::chrono::milliseconds>(clock::now().time_since_epoch()).count();
-    const bool in_mission = maps.active && shell.screen == ShellScreen::Hidden;
+    // The Esc menu keeps the mission track, including its one-second restart.
+    // It does not switch to the menu track. Title, briefing and score do not restart.
+    const bool mission_audio =
+        maps.active && (shell.screen == ShellScreen::Hidden || shell.screen == ShellScreen::Pause);
     if (!video.open() && intro_on >= 0 && intro_on == intro_step && intro_step < kStartupMovieCount) {
       ++intro_step;
       intro_on = -1;
@@ -1289,7 +1345,7 @@ int Run(const Options& options) {
     if (shell.screen == ShellScreen::Main && !maps.active && !options.viewer && intro_step < kStartupMovieCount &&
         !video.open()) {
       const char* name = kStartupMovies[intro_step];
-      const std::string path = FindMovie(payload, name);
+      const std::string path = FindMovie(payload, movies_dir, name);
       if (path.empty()) {
         Log(std::string("video: ") + name + " was not found");
         ++intro_step;
@@ -1313,7 +1369,7 @@ int Run(const Options& options) {
       if (!ending_tried && !video.open()) {
         ending_tried = true;
         music.Stop(mixer);
-        const std::string path = FindMovie(payload, kEndingMovie);
+        const std::string path = FindMovie(payload, movies_dir, kEndingMovie);
         if (path.empty()) {
           Log(std::string("video: ") + kEndingMovie + " was not found");
         } else {
@@ -1334,8 +1390,8 @@ int Run(const Options& options) {
     if (shell.screen != ShellScreen::Result) {
       result_music = false;
     }
-    if (in_mission) {
-      if (music_key) {
+    if (mission_audio) {
+      if (music_key && shell.screen == ShellScreen::Hidden) {
         music_key = false;
         const int track = RandomCdTrack(static_cast<uint32_t>(wall_ms), kDiscTracks);
         music.PlayNumber(mixer, track, true);
@@ -1405,7 +1461,7 @@ int Run(const Options& options) {
       if (!options.anim_time_set) {
         map_time_ms += static_cast<int64_t>(std::llround(dt * 1000.0));
       }
-      if (scripted || menu_scripted || options.sim_set) {
+      if ((scripted || menu_scripted || options.sim_set) && !video.open()) {
         script_clock += kSimTickMs;
       }
       ++frame;
@@ -1472,7 +1528,7 @@ int Run(const Options& options) {
     if (!options.anim_time_set) {
       map_time_ms += static_cast<int64_t>(std::llround(dt * 1000.0));
     }
-    if (scripted || menu_scripted || options.sim_set) {
+    if ((scripted || menu_scripted || options.sim_set) && !video.open()) {
       script_clock += kSimTickMs;
     }
 

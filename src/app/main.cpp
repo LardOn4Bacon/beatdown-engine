@@ -18,7 +18,7 @@ void PrintUsage() {
       << "                [--anim-test FILE] [--anim-bank N] [--script FILE]\n"
       << "                [--sim-ticks N] [--debug-log N]\n"
       << "                [--mission NAME] [--menu-script FILE]\n"
-      << "                [--music DIR] [--audio-test FILE] [--video-test NAME]\n"
+      << "                [--music DIR] [--movies DIR] [--audio-test FILE] [--video-test NAME]\n"
       << "\n"
       << "Point --data at a folder of Beatdown files you legally own. The folder may be\n"
       << "the game root or Program_Executable_Files. --viewer browses palettes and sprites.\n"
@@ -213,6 +213,8 @@ int main(int argc, char** argv) {
       options.sim_set = true;
     } else if (arg == "--music") {
       options.music_dir = need("--music");
+    } else if (arg == "--movies") {
+      options.movies_dir = need("--movies");
     } else if (arg == "--audio-test") {
       options.audio_test = need("--audio-test");
     } else if (arg == "--video-test") {

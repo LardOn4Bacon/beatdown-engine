@@ -427,6 +427,9 @@ class Playfield {
   std::vector<int> groups_[kControlGroups];
   int group_index_ = 0;
   int64_t now_ = 0;
+  // audio-video.md: chemist click is cursor mode 12, shop-menu toggle is mode 20.
+  int cursor_mode_ = 0;
+  int shop_toggles_ = 0;
   int64_t last_order_ms_ = 0;
   int last_order_x_ = -1;
   int last_order_y_ = -1;

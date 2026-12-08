@@ -58,7 +58,7 @@ beatdown [--data DIR] [--windowed] [--headless] [--frames N]
          [--anim-test FILE] [--anim-bank N] [--script FILE]
          [--sim-ticks N] [--debug-log N]
          [--mission NAME] [--menu-script FILE]
-         [--music DIR] [--audio-test FILE] [--video-test NAME]
+         [--music DIR] [--movies DIR] [--audio-test FILE] [--video-test NAME]
 ```
 
 `--data` accepts the game root or the installer folder `Program_Executable_Files`. Names are matched without case, including movies in `VIDIWELL/` and a music folder under the data directory. `--headless` uses SDL's dummy video driver. `--frames` exits after N frames (headless defaults to 1). `--screenshot` writes the logical frame, not the scaled window, as a PNG. `--video-test` takes a movie path or a bare name such as `HOT_B`. `--bench` accepts `--map` or `--mission`. `--audio-test` mixes CD track 2 from `--music` when that folder has one.
@@ -113,7 +113,7 @@ Sound events are the `BEATDOWN.DAT` entries in `docs/rules/audio-video.md`, with
 
 `--music DIR` (or `music=` in `beatdown.conf`, or `BEATDOWN_MUSIC`) is a folder of ripped CD tracks: wav, ogg, or flac. Track 2 is the menu, 3 a win, 4 a loss. A mission plays the map's `+0x24` track, or a random track 5-14, and loops it. A missing track is logged and the game continues.
 
-Startup plays `HOT_B.SMK`, then `SOAR.SMK`, then `STANSUNG.SMK` when those files are in the data folder. Skip-intro skips them. A, Start, a key, or a click skips the movie that is playing. `NICHODON.SMK` plays when the campaign is finished. Nothing plays between missions. A missing movie is logged and is not fatal.
+Startup plays `HOT_B.SMK`, then `SOAR.SMK`, then `STANSUNG.SMK`. Those files ship on the disc in `VIDIWELL/`, not in the install folder. The engine looks in `--movies DIR` (or `movies=` in `beatdown.conf`, or `BEATDOWN_MOVIES`), then `VIDIWELL` under the data folder, then the rest of the data folder. Names are matched without case, and a symlink is followed. Skip-intro skips them. A headless `--script` or `--mission` run skips them too, so the sim does not depend on whether the movies are there. A, Start, a key, or a click skips the movie that is playing. `NICHODON.SMK` plays when the campaign is finished. Nothing plays between missions. A missing movie is logged and is not fatal.
 
 Options (from the main menu) is controller-driven: music volume, SFX volume, skip intro, scale (fit, 1x, 2x, 3x), and the FPS overlay. Left and right change the row. A steps a volume up or toggles the others. Settings are written to `$XDG_CONFIG_HOME/beatdown/settings.cfg`, or `$HOME/.config/beatdown/settings.cfg`. `BEATDOWN_CONFIG_DIR` overrides that directory. `DisplayFPS` in `res/beatdown.cfg` is the overlay default until a setting is saved.
 
@@ -124,7 +124,7 @@ Options (from the main menu) is controller-driven: music volume, SFX volume, ski
 The Fedora aarch64 archive contains `launch-beatdown.sh` and `beatdown.desktop` next to the binary.
 
 1. Extract the archive into its own directory.
-2. Copy `beatdown.conf.example` to `beatdown.conf`. Set `data=` to the Beatdown folder you legally own, and `music=` to a folder of ripped CD tracks if you have one. The same keys in the XDG settings file are used when `beatdown.conf` does not set them.
+2. Copy `beatdown.conf.example` to `beatdown.conf`. Set `data=` to the Beatdown folder you legally own, `music=` to a folder of ripped CD tracks if you have one, and `movies=` to the disc `VIDIWELL` folder. The same keys in the XDG settings file are used when `beatdown.conf` does not set them.
 3. Desktop Mode: copy `beatdown.desktop` to `~/.local/share/applications/`, or keep it beside the script and launch that copy. `%k` is the desktop file's own directory, so the script has to stay next to it.
 4. Steam, Games, Add a Non-Steam Game. Choose `launch-beatdown.sh`. In Game Mode, Gamescope provides Wayland. The script asks SDL for Wayland first.
 5. On device, measure a mission with `./launch-beatdown.sh --map maps/m1.map --bench 300` and read `frame bench` for average and p95 frame time. The FPS line in the corner is the same clock; turn it off in Options.

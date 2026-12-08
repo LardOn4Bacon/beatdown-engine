@@ -719,6 +719,32 @@ void TestReclickRestarts() {
   CHECK(guard < 80);
 }
 
+void TestShopOpen() {
+  const bd::Tileset tiles = OpenTiles();
+  struct Sink {
+    static void On(void* user, bd::SfxId id, bool, int, int) {
+      static_cast<std::vector<int>*>(user)->push_back(static_cast<int>(id));
+    }
+  };
+  std::vector<int> ids;
+  bd::Playfield chemist;
+  chemist.Reset(Mission(8, 8, {Man(128, 4, 4, 4, 17, 100)}), tiles, bd::ShippedTiming(), false);
+  chemist.SetSfx(&Sink::On, &ids);
+  Select(chemist, 4, 4);
+  CHECK(ids.size() == 1);
+  CHECK(ids[0] == static_cast<int>(bd::SfxId::ShopOpen));
+
+  ids.clear();
+  bd::Playfield clerk;
+  clerk.Reset(Mission(8, 8, {Man(190, 3, 3, 4, 15, 100)}), tiles, bd::ShippedTiming(), false);
+  clerk.SetSfx(&Sink::On, &ids);
+  Select(clerk, 3, 3);
+  CHECK(ids.empty());
+  Select(clerk, 3, 3);
+  CHECK(ids.size() == 1);
+  CHECK(ids[0] == static_cast<int>(bd::SfxId::ShopOpen));
+}
+
 void TestDeterminism() {
   const bd::Tileset tiles = OpenTiles();
   const bd::UnitTiming timing = bd::ShippedTiming();
@@ -774,6 +800,7 @@ int TestFight() {
   TestSightWallBlocksAggro();
   TestIdleRetaliation();
   TestReclickRestarts();
+  TestShopOpen();
   TestDeterminism();
   return g_failed;
 }

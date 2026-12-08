@@ -20,6 +20,7 @@ struct Options {
   std::string menu_script;
   std::string mission;
   std::string music_dir;
+  std::string movies_dir;
   std::string audio_test;
   std::string video_test;
   bool headless = false;
