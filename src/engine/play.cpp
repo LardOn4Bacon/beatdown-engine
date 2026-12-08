@@ -232,7 +232,7 @@ void DrawPathMarks(Framebuffer& fb, int camera_x, int camera_y, const std::vecto
   }
 }
 
-void Playfield::Reset(const MissionMap& map, const Tileset& tiles, const UnitTiming& timing) {
+void Playfield::Reset(const MissionMap& map, const Tileset& tiles, const UnitTiming& timing, bool rival_ai) {
   timing_ = timing;
   width_ = std::max(0, static_cast<int>(map.width));
   height_ = std::max(0, static_cast<int>(map.height));
@@ -307,6 +307,7 @@ void Playfield::Reset(const MissionMap& map, const Tileset& tiles, const UnitTim
     actor.running = unit.running != 0;
     actor.selected = actor.player && unit.selected != 0 && unit.state < 0x16 && unit.hp > 0;
     actor.target = -1;
+    actor.closing = -1;
     actor.wp_count = unit.wp_count > 10 ? 10 : unit.wp_count;
     actor.wp_mode = unit.wp_mode;
     actor.wp_dir = unit.wp_dir == 0 ? 1 : unit.wp_dir;
@@ -320,8 +321,10 @@ void Playfield::Reset(const MissionMap& map, const Tileset& tiles, const UnitTim
       gangs_[static_cast<size_t>(unit.owner)].alive += 1;
     }
   }
-  for (int owner = kComputerOwnerLo; owner <= kComputerOwnerHi; ++owner) {
-    gangs_[static_cast<size_t>(owner)].computer = 1;
+  if (rival_ai) {
+    for (int owner = kComputerOwnerLo; owner <= kComputerOwnerHi; ++owner) {
+      gangs_[static_cast<size_t>(owner)].computer = 1;
+    }
   }
   for (std::vector<int>& group : groups_) {
     group.clear();
@@ -887,6 +890,7 @@ bool Playfield::Order(int cell_x, int cell_y, bool queue) {
       tx = ClampFormation(cell_x + (actor.world_x - centre_x) / kUnitSubcell, width_);
       ty = ClampFormation(cell_y + (actor.world_y - centre_y) / kUnitSubcell, height_);
     }
+    actor.closing = -1;
     if (Issue(actor, slot, tx, ty, queue, group && !queue)) {
       any = true;
     }
@@ -897,6 +901,7 @@ bool Playfield::Order(int cell_x, int cell_y, bool queue) {
 void Playfield::Stop() {
   for (Actor& actor : actors_) {
     if (actor.selected) {
+      actor.closing = -1;
       Halt(actor);
     }
   }
@@ -934,6 +939,7 @@ void Playfield::Tick(int64_t dt_ms) {
       actor.waiting = false;
     }
     Resolve(slot);
+    FinishClosing(slot);
     if (slot < 128 && actor.owner >= 0 && actor.owner < 4 && gangs_[static_cast<size_t>(actor.owner)].computer != 0 &&
         actor.order != 0x15) {
       GangAI(slot);

@@ -6,6 +6,7 @@
 #include "engine/sprites.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -316,6 +317,31 @@ std::string MapRenderer::Load(MissionMap map, Tileset tiles, Palette palette, co
 
 MapCamera MapRenderer::SpecCamera() const {
   return MapCamera{static_cast<int>(map_.height) * kHalfW, -(static_cast<int>(map_.height) * kHalfH)};
+}
+
+MapCamera MapRenderer::DefaultCamera(int view_w, int view_h) const {
+  const MapUnit* focus = nullptr;
+  for (const MapUnit& unit : map_.units) {
+    if (unit.used && unit.owner == kPlayerOwner && unit.hp > 0 && unit.state < 0x16) {
+      focus = &unit;
+      break;
+    }
+  }
+  if (focus == nullptr) {
+    for (const MapUnit& unit : map_.units) {
+      if (unit.used && unit.hp > 0 && unit.state < 0x16) {
+        focus = &unit;
+        break;
+      }
+    }
+  }
+  if (focus == nullptr || view_w < 1 || view_h < 1) {
+    return Clamp(SpecCamera(), view_w, view_h);
+  }
+  const UnitPlace place = PlaceUnit(focus->x, focus->y, 0);
+  const int cx = place.left + (kSelectX0 + kSelectX1) / 2;
+  const int cy = place.top + (kSelectY0 + kSelectY1) / 2;
+  return Clamp(MapCamera{cx - view_w / 2, cy - view_h / 2}, view_w, view_h);
 }
 
 MapCamera MapRenderer::Clamp(MapCamera camera, int view_w, int view_h) const {
@@ -817,8 +843,7 @@ std::string MapSession::SetRoot(const std::string& data_dir) {
 
 void MapSession::PlaceCamera(int view_w, int view_h, bool camera_set, MapCamera camera) {
   const MapCamera spec = renderer_.SpecCamera();
-  MapCamera chosen = camera_set ? camera : spec;
-  chosen = renderer_.Clamp(chosen, view_w, view_h);
+  MapCamera chosen = camera_set ? renderer_.Clamp(camera, view_w, view_h) : renderer_.DefaultCamera(view_w, view_h);
   cam_x = static_cast<float>(chosen.x);
   cam_y = static_cast<float>(chosen.y);
   if (!camera_set) {
@@ -837,7 +862,14 @@ std::string MapSession::OpenPath(const std::string& map_path, int view_w, int vi
   PlaceCamera(view_w, view_h, camera_set, camera);
   active = true;
   listing = false;
-  play_.Reset(renderer_.map(), renderer_.tiles(), renderer_.PlayTiming());
+  // cpg.md: mp*.map (including mpdthbowl.map) is multiplayer, not a campaign
+  // mission. Nothing sets gang +0x2c there, so rivals are not computer-run.
+  std::string base = std::filesystem::path(map_path).filename().string();
+  for (char& ch : base) {
+    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  }
+  const bool multiplayer = base.size() > 5 && base.compare(0, 2, "mp") == 0 && base.compare(base.size() - 4, 4, ".map") == 0;
+  play_.Reset(renderer_.map(), renderer_.tiles(), renderer_.PlayTiming(), !multiplayer);
   Log(play_.note());
   Log("map " + std::to_string(renderer_.map().width) + "x" + std::to_string(renderer_.map().height) + " " +
       renderer_.map().tileset + (renderer_.map().night ? " night" : " day") + " \"" + renderer_.map().title + "\"");

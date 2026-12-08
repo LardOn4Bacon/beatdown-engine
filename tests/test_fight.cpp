@@ -1,3 +1,4 @@
+#include "engine/mapview.hpp"
 #include "engine/play.hpp"
 
 #include "synthetic.hpp"
@@ -206,6 +207,97 @@ void TestEconomy() {
   CHECK(steal.score(0) == 100 + 5 * 40);
 }
 
+void TestMeleeClosesDiagonal() {
+  const bd::Tileset tiles = OpenTiles();
+  const bd::UnitTiming timing = bd::ShippedTiming();
+  // (1,1) paths to the first free neighbour of (3,3), which is the diagonal (2,2).
+  synthetic::SynthUnit pipe = Man(0, 1, 1, 0, 8, 110);
+  synthetic::SynthUnit foe = Man(32, 3, 3, 1, 7, 10);
+  bd::Playfield play;
+  // Rival AI off so the target stays on (3,3) and the approach ends on the diagonal.
+  play.Reset(Mission(8, 8, {pipe, foe}), tiles, timing, false);
+  CHECK(play.score(0) == 100);
+  Select(play, 1, 1);
+  CHECK(play.Attack(32));
+  const int before = play.hp(32);
+  Steps(play, 120);
+  CHECK(play.hp(32) < before);
+  const int dx = std::abs(play.cell_x(0) - 3);
+  const int dy = std::abs(play.cell_y(0) - 3);
+  CHECK(dx <= 1);
+  CHECK(dy <= 1);
+  CHECK(dx == 1);
+  CHECK(dy == 1);
+  CHECK(play.score(0) == 600);
+  const std::string line = play.DebugLine(0);
+  CHECK(line.find("cash ") != std::string::npos);
+  CHECK(line.find("score 600") != std::string::npos);
+  CHECK(play.DebugLine(32).find("cash ") != std::string::npos);
+}
+
+void TestChaseGivesUp() {
+  synthetic::SynthDef open;
+  open.index = 0;
+  open.z = 96;
+  open.flags = 0;
+  open.layers.push_back(synthetic::SynthLayer{0, 0, 0, 4, 2, 0, 0});
+  synthetic::SynthDef wall;
+  wall.index = 1;
+  wall.z = 96;
+  wall.flags = 0x39;
+  wall.layers.push_back(synthetic::SynthLayer{0, 0, 0, 4, 2, 0, 0});
+  const std::vector<int16_t> ground(8, 1);
+  const auto bytes = synthetic::MakeCti({open, wall}, {synthetic::SynthImage{4, 2, ground}}, nullptr);
+  const bd::Tileset tiles = bd::ParseCti(bytes.data(), bytes.size()).value;
+  std::vector<uint16_t> play(6 * 3, 0);
+  for (int y = 0; y < 3; ++y) {
+    play[static_cast<size_t>(y * 6 + 2)] = 1;
+    play[static_cast<size_t>(y * 6 + 3)] = 1;
+  }
+  synthetic::SynthMap spec;
+  spec.w = 6;
+  spec.h = 3;
+  spec.play = play;
+  spec.units = {Man(0, 4, 1, 0, 0, 120), Man(32, 1, 1, 1, 8, 110)};
+  const auto map_bytes = synthetic::MakeMap(spec);
+  bd::Playfield field;
+  field.Reset(bd::ParseMap(map_bytes.data(), map_bytes.size()).value, tiles, bd::ShippedTiming());
+  Steps(field, 40);
+  CHECK(field.order_of(32) == 0);
+  CHECK(field.state(32) != 3);
+  CHECK(field.hp(0) == 120);
+  CHECK(field.cell_x(32) == 1);
+}
+
+void TestMultiplayerStands() {
+  const bd::Tileset tiles = OpenTiles();
+  bd::Playfield play;
+  play.Reset(Mission(8, 6, {Man(0, 2, 2, 0, 9, 130), Man(32, 3, 2, 1, 9, 130)}), tiles, bd::ShippedTiming(), false);
+  CHECK(play.computer_gangs() == 0);
+  Steps(play, 30);
+  CHECK(play.order_of(32) == 0);
+  CHECK(play.cell_x(32) == 3);
+  CHECK(play.cell_x(0) == 2);
+}
+
+void TestDefaultCamera() {
+  const bd::Tileset tiles = OpenTiles();
+  bd::Palette palette;
+  palette.colors.resize(256, bd::Color{0, 0, 0, 255});
+  bd::MapRenderer renderer;
+  CHECK(renderer.Load(Mission(24, 20, {Man(0, 8, 10, 0, 0, 120)}), tiles, palette, nullptr, nullptr, nullptr).empty());
+  const bd::MapCamera cam = renderer.DefaultCamera(640, 480);
+  const bd::UnitPlace place = bd::PlaceUnit(8 * 33, 10 * 33, 0);
+  const int cx = place.left + (bd::kSelectX0 + bd::kSelectX1) / 2;
+  const int cy = place.top + (bd::kSelectY0 + bd::kSelectY1) / 2;
+  CHECK(cx >= cam.x);
+  CHECK(cx < cam.x + 640);
+  CHECK(cy >= cam.y);
+  CHECK(cy < cam.y + 480);
+  const bd::MapCamera spec = renderer.Clamp(renderer.SpecCamera(), 640, 480);
+  CHECK(cam.x != spec.x || cam.y != spec.y);
+}
+
 void TestDeterminism() {
   const bd::Tileset tiles = OpenTiles();
   const bd::UnitTiming timing = bd::ShippedTiming();
@@ -230,6 +322,10 @@ int TestFight() {
   TestMolotov();
   TestAiEngages();
   TestEconomy();
+  TestMeleeClosesDiagonal();
+  TestChaseGivesUp();
+  TestMultiplayerStands();
+  TestDefaultCamera();
   TestDeterminism();
   return g_failed;
 }

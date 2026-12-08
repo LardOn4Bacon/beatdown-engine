@@ -146,7 +146,9 @@ uint32_t NextRand(uint32_t seed, int& value);
 
 class Playfield {
  public:
-  void Reset(const MissionMap& map, const Tileset& tiles, const UnitTiming& timing);
+  // rival_ai is the single-player provisional: owners 1-3 are computer gangs.
+  // Multiplayer maps (docs/formats/cpg.md, mp*.map) pass false.
+  void Reset(const MissionMap& map, const Tileset& tiles, const UnitTiming& timing, bool rival_ai = true);
   void Tick(int64_t dt_ms);
 
   void Click(int world_x, int world_y, bool add);
@@ -170,6 +172,7 @@ class Playfield {
   void SetDebugEvery(int ticks);
   void SetSeed(uint32_t seed);
   void LogState() const;
+  std::string DebugLine(int slot) const;
 
   bool selected(int slot) const;
   int selected_count() const;
@@ -228,6 +231,11 @@ class Playfield {
     int target = -1;
     int target_x = 0;
     int target_y = 0;
+    // Player melee order that is still walking up. -1 when there is none.
+    // A diagonal neighbour is in range (Chebyshev 1). combat.md section 6.
+    int closing = -1;
+    // Target a chase just gave up on. The pick scan would otherwise take it again.
+    int avoid = -1;
     bool attacking = false;
     bool running = false;
     bool selected = false;
@@ -346,6 +354,9 @@ class Playfield {
   int Euclid2(int x0, int y0, int x1, int y1) const;
   void FaceCell(Actor& actor, int cell_x, int cell_y);
   void FacedCell(const Actor& actor, int& x, int& y) const;
+  bool MeleeReach(const Actor& actor, int cell_x, int cell_y) const;
+  bool CanStrike(const Actor& actor, const Actor& target) const;
+  void FinishClosing(int slot);
   bool BeginAttack(int slot, int target, bool hold);
   void AttackThink(int slot);
   void ActFrame(int slot, int frame);

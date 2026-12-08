@@ -277,6 +277,52 @@ bool Playfield::PathToward(int slot, int cell_x, int cell_y) {
   return false;
 }
 
+bool Playfield::MeleeReach(const Actor& actor, int cell_x, int cell_y) const {
+  const int ax = actor.world_x / kUnitSubcell;
+  const int ay = actor.world_y / kUnitSubcell;
+  const int dx = std::abs(cell_x - ax);
+  const int dy = std::abs(cell_y - ay);
+  // combat.md section 6: within 1 cell, Chebyshev. A diagonal neighbour counts.
+  if (dx > 1 || dy > 1 || (dx == 0 && dy == 0)) {
+    return false;
+  }
+  return !MeleeWall(ax, ay, cell_x, cell_y);
+}
+
+bool Playfield::CanStrike(const Actor& actor, const Actor& target) const {
+  const int cls = timing_.ForType(actor.type).attack_class;
+  if (cls == 7) {
+    return MeleeReach(actor, target.world_x / kUnitSubcell, target.world_y / kUnitSubcell);
+  }
+  if (cls <= 0) {
+    return false;
+  }
+  const int see = cls == 5 ? kIllinatorPx : kShotRangePx;
+  return AxisRange(actor, target, see) &&
+         !SightBlocked(actor.world_x, actor.world_y, target.world_x, target.world_y);
+}
+
+void Playfield::FinishClosing(int slot) {
+  Actor& actor = actors_[static_cast<size_t>(slot)];
+  if (actor.closing < 0 || actor.attacking || actor.stepping || actor.waiting || !actor.path.empty()) {
+    return;
+  }
+  const int target = actor.closing;
+  if (target < 0 || target >= static_cast<int>(actors_.size()) || !Alive(actors_[static_cast<size_t>(target)])) {
+    actor.closing = -1;
+    return;
+  }
+  const Actor& foe = actors_[static_cast<size_t>(target)];
+  actor.target = target;
+  actor.target_x = foe.world_x / kUnitSubcell;
+  actor.target_y = foe.world_y / kUnitSubcell;
+  if (!MeleeReach(actor, actor.target_x, actor.target_y)) {
+    return;
+  }
+  actor.closing = -1;
+  BeginAttack(slot, target, false);
+}
+
 bool Playfield::BeginAttack(int slot, int target, bool hold) {
   if (slot < 0 || slot >= static_cast<int>(actors_.size())) {
     return false;
@@ -311,12 +357,28 @@ bool Playfield::Attack(int target) {
   if (target < 0 || target >= static_cast<int>(actors_.size()) || !Alive(actors_[static_cast<size_t>(target)])) {
     return false;
   }
+  const Actor& foe = actors_[static_cast<size_t>(target)];
+  const int tx = foe.world_x / kUnitSubcell;
+  const int ty = foe.world_y / kUnitSubcell;
   bool any = false;
   for (int i = 0; i < static_cast<int>(actors_.size()); ++i) {
     Actor& actor = actors_[static_cast<size_t>(i)];
     if (!actor.selected || !Selectable(actor) || actor.attacking) {
       continue;
     }
+    // Melee out of reach paths onto a neighbour, diagonal included, then strikes.
+    // combat.md: frame 0 cancels and paths; the order is still to hit that unit.
+    if (timing_.ForType(actor.type).attack_class == 7 && !MeleeReach(actor, tx, ty)) {
+      actor.closing = target;
+      actor.target = target;
+      actor.target_x = tx;
+      actor.target_y = ty;
+      if (PathToward(i, tx, ty)) {
+        any = true;
+      }
+      continue;
+    }
+    actor.closing = -1;
     if (BeginAttack(i, target, false)) {
       any = true;
     }
@@ -958,15 +1020,27 @@ void Playfield::GangAI(int slot) {
       return;
     }
     const Actor& target = actors_[static_cast<size_t>(actor.target)];
-    const bool los = !SightBlocked(actor.world_x, actor.world_y, target.world_x, target.world_y);
-    if (AxisRange(actor, target, see) && los && !actor.attacking) {
+    // An attack cycle still in state 3 must finish. Restarting it here reset
+    // ammo to 20 and wiped the path, so a melee unit inside 350 px never walked
+    // and never gave up. ai.md: after 11 chase tries the order is dropped.
+    if (actor.attacking || actor.state == 3 || actor.state == 4) {
+      return;
+    }
+    if (CanStrike(actor, target)) {
       actor.ammo = 20;
       actor.path_tries = 0;
       BeginAttack(slot, actor.target, true);
-    } else if (!actor.attacking && actor.path.empty() && !actor.stepping) {
+    } else if (actor.path.empty() && !actor.stepping && !actor.waiting) {
       if (actor.path_tries >= kGangGiveUp) {
+        actor.avoid = actor.target;
         actor.order = 0;
         actor.target = -1;
+        actor.path_tries = 0;
+        actor.attacking = false;
+        if (actor.state == 3 || actor.state == 4) {
+          actor.state = 0;
+          actor.frame = 0;
+        }
         return;
       }
       actor.path_tries += 1;
@@ -979,7 +1053,7 @@ void Playfield::GangAI(int slot) {
   }
   int found = -1;
   for (int i = 0; i < 128; ++i) {
-    if (i == slot) {
+    if (i == slot || i == actor.avoid) {
       continue;
     }
     const Actor& other = actors_[static_cast<size_t>(i)];
@@ -1026,10 +1100,10 @@ void Playfield::GangAI(int slot) {
       CloseIn(slot);
     } else {
       const Actor& target = actors_[static_cast<size_t>(pick)];
-      const bool los = !SightBlocked(actor.world_x, actor.world_y, target.world_x, target.world_y);
-      if (AxisRange(actor, target, see) && los) {
+      if (CanStrike(actor, target)) {
         BeginAttack(slot, pick, true);
       } else {
+        actor.path_tries = 1;
         PathToward(slot, target.world_x / kUnitSubcell, target.world_y / kUnitSubcell);
       }
     }
@@ -1693,22 +1767,28 @@ int Playfield::score(int gang) const {
          100 * block.ever + 5 * (block.looted + block.mugged + block.pimp);
 }
 
+std::string Playfield::DebugLine(int slot) const {
+  if (slot < 0 || slot >= static_cast<int>(actors_.size())) {
+    return {};
+  }
+  const Actor& actor = actors_[static_cast<size_t>(slot)];
+  const int gang_score = (actor.owner >= 0 && actor.owner < 4) ? score(actor.owner) : 0;
+  return "unit " + std::to_string(slot) + " cell " + std::to_string(actor.world_x / kUnitSubcell) + "," +
+         std::to_string(actor.world_y / kUnitSubcell) + " state " + std::to_string(actor.state) + " hp " +
+         std::to_string(actor.hp) + " cash " + std::to_string(actor.cash) + " score " + std::to_string(gang_score) +
+         " order " + std::to_string(actor.order) + " ammo " + std::to_string(actor.ammo) + " selected " +
+         std::to_string(selected_count());
+}
+
 void Playfield::LogState() const {
   Log("sim now=" + std::to_string(now_) + " bombs=" + std::to_string(bombs_) + " seed=" + std::to_string(rng_) +
       " ai=" + std::to_string(computer_gangs()));
-  const int selected = selected_count();
   for (int i = 0; i < static_cast<int>(actors_.size()); ++i) {
     const Actor& actor = actors_[static_cast<size_t>(i)];
-    if (!actor.used && actor.state != 0xFE) {
+    if ((!actor.used && actor.state != 0xFE) || !actor.seen) {
       continue;
     }
-    if (!actor.seen) {
-      continue;
-    }
-    Log("unit " + std::to_string(i) + " cell " + std::to_string(actor.world_x / kUnitSubcell) + "," +
-        std::to_string(actor.world_y / kUnitSubcell) + " state " + std::to_string(actor.state) + " hp " +
-        std::to_string(actor.hp) + " cash " + std::to_string(actor.cash) + " order " + std::to_string(actor.order) +
-        " ammo " + std::to_string(actor.ammo) + " selected " + std::to_string(selected));
+    Log(DebugLine(i));
   }
 }
 
