@@ -37,9 +37,9 @@ void TestMixer() {
   bd::Mixer mixer;
   mixer.SetSfxVolume(100);
   mixer.BindSfx(bd::SfxId::Click, Constant(bd::Mixer::kRate, 4, 1, 1000));
-  mixer.BindSfx(bd::SfxId::Swing, Constant(bd::Mixer::kRate, 4, 1, 500));
+  mixer.BindSfx(bd::SfxId::Whoosh, Constant(bd::Mixer::kRate, 4, 1, 500));
   mixer.PlaySfx(bd::SfxId::Click);
-  mixer.PlaySfx(bd::SfxId::Swing);
+  mixer.PlaySfx(bd::SfxId::Whoosh);
   int16_t out[8] = {};
   mixer.Render(out, 4);
   for (int i = 0; i < 8; ++i) {
@@ -48,14 +48,14 @@ void TestMixer() {
 
   mixer.SetSfxVolume(50);
   mixer.PlaySfx(bd::SfxId::Click);
-  mixer.PlaySfx(bd::SfxId::Swing);
+  mixer.PlaySfx(bd::SfxId::Whoosh);
   mixer.Render(out, 4);
   for (int i = 0; i < 8; ++i) {
     CHECK(out[i] == 750);
   }
 
   mixer.SetSfxVolume(100);
-  mixer.BindSfx(bd::SfxId::Explosion, Constant(bd::Mixer::kRate, 2, 1, 30000));
+  mixer.BindSfx(bd::SfxId::Explosion, Constant(bd::Mixer::kRate, 2, 1, 30000), 2);
   mixer.PlaySfx(bd::SfxId::Explosion);
   mixer.PlaySfx(bd::SfxId::Explosion);
   mixer.Render(out, 2);
@@ -91,21 +91,83 @@ void TestMixer() {
   CHECK(!bd::LoadPcmBytes(flac, sizeof flac, "flac", ogg).empty());
 }
 
+void TestSpec() {
+  CHECK(bd::SfxEntry(bd::SfxId::Gunshot) == 38);
+  CHECK(bd::SfxEntry(bd::SfxId::Burst) == 39);
+  CHECK(bd::SfxEntry(bd::SfxId::HeavyShot) == 41);
+  CHECK(bd::SfxEntry(bd::SfxId::Flame) == 36);
+  CHECK(bd::SfxEntry(bd::SfxId::Whoosh) == 46);
+  CHECK(bd::SfxEntry(bd::SfxId::HitMelee) == 40);
+  CHECK(bd::SfxEntry(bd::SfxId::HitQueen) == 42);
+  CHECK(bd::SfxEntry(bd::SfxId::Explosion) == 35);
+  CHECK(bd::SfxEntry(bd::SfxId::DeathOther) == 34);
+  CHECK(bd::SfxEntry(bd::SfxId::DeathFemale) == 33);
+  CHECK(bd::SfxEntry(bd::SfxId::Click) == 32);
+  CHECK(bd::SfxEntry(bd::SfxId::Cash) == 31);
+  CHECK(bd::SfxEntry(bd::SfxId::Whistle) == 48);
+  CHECK(bd::SfxEntry(bd::SfxId::UnderAttack) == 22);
+  CHECK(bd::SfxEntry(bd::SfxId::Recruit) == 58);
+  CHECK(bd::SfxEntry(bd::SfxId::GiveCash) == 47);
+  CHECK(bd::SfxEntry(bd::SfxId::AmmoClick) == 37);
+  CHECK(bd::SfxEntry(bd::SfxId::ShopOpen) == 28);
+  CHECK(bd::SfxEntry(bd::SfxId::Nopain) == 29);
+  CHECK(bd::SfxEntry(bd::SfxId::Crazz) == 25);
+  CHECK(bd::SfxEntry(bd::SfxId::HealV) == 26);
+  CHECK(bd::SfxEntry(bd::SfxId::HealX) == 27);
+  CHECK(bd::SfxEntry(bd::SfxId::MenuHold) == 30);
+  CHECK(bd::SfxEntry(bd::SfxId::MenuConfirm) == 43);
+  CHECK(bd::SfxEntry(bd::SfxId::MenuClick) == 44);
+  CHECK(bd::SfxCopies(bd::SfxId::MenuClick) == 3);
+  CHECK(bd::SfxEntry(bd::SfxId::Typing) == 45);
+  for (int id = 0; id < static_cast<int>(bd::SfxId::Count); ++id) {
+    CHECK(bd::SfxEntry(static_cast<bd::SfxId>(id)) != 24);
+  }
+
+  const bd::PanVolume centre = bd::PositionalPan(9, 4, 0, 4 * 33, 640);
+  CHECK(centre.play);
+  CHECK(std::fabs(centre.left - 1.0) < 1e-9);
+  CHECK(std::fabs(centre.right - 1.0) < 1e-9);
+  const bd::PanVolume wide = bd::PositionalPan(9, 4, 800, 600, 800);
+  CHECK(wide.play);
+  const bd::PanVolume far = bd::PositionalPan(9 + 334, 4, 0, 4 * 33, 640);
+  CHECK(!far.play);
+  const bd::PanVolume one = bd::PositionalPan(11, 4, 0, 4 * 33, 640);
+  CHECK(one.play);
+  CHECK(one.left < one.right);
+
+  CHECK(bd::kMenuTrack == 2);
+  CHECK(bd::kWinTrack == 3);
+  CHECK(bd::kLossTrack == 4);
+  CHECK(bd::kDiscTracks == 15);
+  int count[16] = {};
+  for (uint32_t t = 0; t < 15; ++t) {
+    const int track = bd::RandomCdTrack(t, bd::kDiscTracks);
+    CHECK(track >= 5);
+    CHECK(track <= 14);
+    count[track] += 1;
+  }
+  for (int track = 5; track <= 9; ++track) {
+    CHECK(count[track] == 2);
+  }
+  for (int track = 10; track <= 14; ++track) {
+    CHECK(count[track] == 1);
+  }
+  CHECK(bd::RandomCdTrack(0, 4) == 0);
+  CHECK(bd::MissionCdTrack(0, 3, 15) == 8);
+  CHECK(bd::MissionCdTrack(1, 12, 15) == 12);
+  CHECK(bd::MissionCdTrack(7, 0, 15) == 7);
+  CHECK(bd::MissionCdTrack(0x10007, 0, 15) == 7);
+  CHECK(bd::MissionCdTrack(15, 0, 15) == 15);
+  CHECK(bd::MissionCdTrack(16, 0, 15) == 0);
+
+  CHECK(std::string(bd::kStartupMovies[0]) == "HOT_B.SMK");
+  CHECK(std::string(bd::kStartupMovies[1]) == "SOAR.SMK");
+  CHECK(std::string(bd::kStartupMovies[2]) == "STANSUNG.SMK");
+  CHECK(bd::kStartupMovieCount == 3);
+  CHECK(std::string(bd::kEndingMovie) == "NICHODON.SMK");
+}
+
 void TestMusicPick() {
-  std::vector<bd::MusicFile> files(3);
-  files[0].number = 1;
-  files[0].path = "track01.wav";
-  files[1].number = 5;
-  files[1].path = "track05.ogg";
-  files[2].number = 12;
-  files[2].path = "track12.flac";
-  std::string why;
-  CHECK(bd::PickMissionTrack(files, 0, 0, &why) == "track05.ogg");
-  CHECK(why.empty());
-  CHECK(bd::PickMissionTrack(files, 1, 1, &why) == "track12.flac");
-  CHECK(bd::PickMissionTrack(files, 5, 0, &why) == "track05.ogg");
-  CHECK(bd::PickMissionTrack(files, 7, 0, &why).empty());
-  CHECK(!why.empty());
 
   const auto dir = std::filesystem::temp_directory_path() / "beatdown-music-scan";
   std::filesystem::remove_all(dir);
@@ -174,7 +236,7 @@ void TestSmackerFailure() {
   const auto path = std::filesystem::temp_directory_path() / "beatdown-bad.smk";
   {
     std::ofstream out(path, std::ios::binary);
-    const char junk[] = "SMK2not-a-real-movie";
+    const char junk[] = "this is not a smacker file, it is only a short fixture";
     out.write(junk, sizeof junk - 1);
   }
   bd::SmackerMovie bad;
@@ -190,6 +252,7 @@ void TestSmackerFailure() {
 
 int TestMedia() {
   TestMixer();
+  TestSpec();
   TestMusicPick();
   TestSettings();
   TestSmackerFailure();

@@ -109,11 +109,11 @@ Bindings live in `config/bindings.cfg`.
 
 ## Audio, video, options
 
-Sound events named in `docs/rules` (click, swing, hit, explosion, death, whistle, cash) are hooked into combat, death, and the cash handover. `docs/formats` does not say which `BEATDOWN.DAT` WAV index is which event, so those samples stay silent until that mapping exists. The mixer itself is SDL2 audio. A missing device is not fatal.
+Sound events are the `BEATDOWN.DAT` entries in `docs/rules/audio-video.md`, with that page's volume and pan. A missing device or a missing file is not fatal.
 
-`--music DIR` (or `music=` in `beatdown.conf`, or `BEATDOWN_MUSIC`) is a folder of ripped CD tracks: wav, ogg, or flac. Menus play that folder in track-number order, then file name. A mission uses settings `+0x24`: below 2, a random track numbered 5 or higher; 2 or more plays that number. The "2 or more" rule is the guess in `docs/formats/map-objects.md`. A missing folder or track is logged and the game continues.
+`--music DIR` (or `music=` in `beatdown.conf`, or `BEATDOWN_MUSIC`) is a folder of ripped CD tracks: wav, ogg, or flac. Track 2 is the menu, 3 a win, 4 a loss. A mission plays the map's `+0x24` track, or a random track 5-14, and loops it. A missing track is logged and the game continues.
 
-The only movie name in the specs is the ending, `nichodon.smk` (`docs/formats/cpg.md`). It plays, with its audio, when the campaign is finished and the file is in the data folder. A or Start skips it. The picture is integer-scaled and centered. No intro filename is specified. Options stores skip-intro for when one is.
+Startup plays `HOT_B.SMK`, then `SOAR.SMK`, then `STANSUNG.SMK` when those files are in the data folder. Skip-intro skips them. A, Start, a key, or a click skips the movie that is playing. `NICHODON.SMK` plays when the campaign is finished. Nothing plays between missions. A missing movie is logged and is not fatal.
 
 Options (from the main menu) is controller-driven: music volume, SFX volume, skip intro, scale (fit, 1x, 2x, 3x), and the FPS overlay. Left and right change the row. A steps a volume up or toggles the others. Settings are written to `$XDG_CONFIG_HOME/beatdown/settings.cfg`, or `$HOME/.config/beatdown/settings.cfg`. `BEATDOWN_CONFIG_DIR` overrides that directory. `DisplayFPS` in `res/beatdown.cfg` is the overlay default until a setting is saved.
 

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 
 namespace bd {
 namespace {
@@ -42,6 +43,11 @@ SmackerMovie::~SmackerMovie() { Close(); }
 
 std::string SmackerMovie::Open(const std::string& path) {
   Close();
+  std::error_code ec;
+  const auto bytes = std::filesystem::file_size(path, ec);
+  if (ec || bytes < 64) {
+    return "could not open smacker file: " + path;
+  }
   smk movie = smk_open_file(path.c_str(), SMK_MODE_MEMORY);
   if (movie == nullptr) {
     return "could not open smacker file: " + path;

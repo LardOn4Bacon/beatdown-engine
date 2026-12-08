@@ -1,29 +1,63 @@
 #pragma once
 
+#include <string>
+
 namespace bd {
 
-// Sounds named in docs/rules. The container format for the samples is the
-// PCM WAV entries in BEATDOWN.DAT (docs/formats/sprite-container.md). Which
-// index is which sound is not in the specs. See the TODO in sfx.cpp.
+class Mixer;
+
+// docs/rules/audio-video.md. Entry numbers are BEATDOWN.DAT container indexes.
+// Entry 24 is a WAV the exe never loads, so it is not an event.
 
 enum class SfxId : int {
-  Click = 0,      // units.md / combat.md: empty gun, local player
-  Swing,          // combat.md: melee frame 2
-  HitQueen,       // combat.md: melee hit, attacker type 2
-  HitMelee,       // combat.md: melee hit, attacker types 7 and 8
-  Explosion,      // combat.md: fire bomb lands
-  DeathFemale,    // units.md: types 2, 5, 13, 14
-  DeathOther,     // units.md: every other type
-  Whistle,        // ai.md: cop takes the crime
-  Cash,           // economy.md: hooker hands cash to The Don
+  Gunshot = 0,  // 38, classes 1 and 2
+  Burst,        // 39, class 3, once per burst
+  HeavyShot,    // 41, class 4
+  Flame,        // 36, class 6, once when the burst starts
+  Whoosh,       // 46, melee step 2 and the fire-bomb throw
+  HitMelee,     // 40, attacker types 7 and 8
+  HitQueen,     // 42, attacker type 2
+  Explosion,    // 35
+  DeathOther,   // 34
+  DeathFemale,  // 33, types 2, 5, 13, 14
+  Click,        // 32, empty gun, local player, flat
+  Cash,         // 31
+  Whistle,      // 48
+  UnderAttack,  // 22, flat, first frame the local gang is hit
+  Recruit,      // 58, flat
+  GiveCash,     // 47, flat
+  AmmoClick,    // 37, ammo purchase and the C key
+  ShopOpen,     // 28, flat
+  Nopain,       // 29
+  Crazz,        // 25
+  HealV,        // 26
+  HealX,        // 27
+  MenuHold,     // 30, the only looped sound
+  MenuConfirm,  // 43
+  MenuClick,    // 44
+  Typing,       // 45
   Count
 };
 
-using SfxFn = void (*)(void* user, SfxId id);
+// positional, tile_x, tile_y. Flat play passes positional false.
+using SfxFn = void (*)(void* user, SfxId id, bool positional, int tile_x, int tile_y);
 
+struct PanVolume {
+  bool play = true;
+  double left = 1;
+  double right = 1;
+};
+
+int SfxEntry(SfxId id);
+int SfxCopies(SfxId id);
 const char* SfxName(SfxId id);
 
-// Logged once. No sample is bound until a spec names the WAV index.
-void LogSoundBankGap();
+// audio-video.md section 1.4. Camera origin is pixels. 640x480 centres x on
+// cam/33 + 9. 800x600 uses + 12. y is not centred.
+PanVolume PositionalPan(int tile_x, int tile_y, int cam_x_px, int cam_y_px, int base_w);
+PanVolume FlatPan();
+
+// Load every mapped entry from BEATDOWN.DAT. A missing file is not fatal.
+std::string LoadSoundBank(const std::string& data_root, Mixer& mixer);
 
 }  // namespace bd

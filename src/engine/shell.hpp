@@ -51,6 +51,7 @@ class Shell {
   int sfx_volume() const { return settings_.sfx_volume; }
   bool skip_intro() const { return settings_.skip_intro; }
   int scale_mode() const { return settings_.scale_mode; }
+  MissionEnd result_end() const { return result_end_; }
 
   void Move(int dir);
   void Adjust(int dir);

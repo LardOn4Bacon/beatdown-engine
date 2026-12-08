@@ -22,9 +22,13 @@ class Mixer {
   int sfx_volume() const;
   int music_volume() const;
 
-  void BindSfx(SfxId id, PcmBuffer pcm);
+  void BindSfx(SfxId id, PcmBuffer pcm, int copies = 1);
   void ClearSfx();
+  // Flat, full gain, one shot. The first free copy plays. If every copy is
+  // busy, copy 0 restarts. docs/rules/audio-video.md 0x40c4b0.
   void PlaySfx(SfxId id);
+  void PlaySfx(SfxId id, float left, float right, bool loop);
+  void StopSfx(SfxId id);
 
   // Replaces the music voice. loop keeps the track going (a mission CD track).
   void SetMusic(PcmBuffer pcm, bool loop);
@@ -39,20 +43,29 @@ class Mixer {
   void Render(int16_t* dst, int frames);
 
  private:
-  struct Voice {
-    SfxId id = SfxId::Click;
+  static constexpr int kMaxCopies = 3;
+  struct Copy {
     double cursor = 0;
     bool on = false;
+    bool loop = false;
+    float left = 1.f;
+    float right = 1.f;
+  };
+  struct Bank {
+    PcmBuffer pcm;
+    int copies = 1;
+    Copy voice[kMaxCopies]{};
   };
 
   int16_t At(const PcmBuffer& pcm, int channel, double frame) const;
-  void MixSource(const PcmBuffer& pcm, double& cursor, bool loop, int gain, int frames, int32_t* acc);
+  void MixSource(const PcmBuffer& pcm, double& cursor, bool loop, int gain, float left, float right, int frames,
+                 int32_t* acc);
+  void StartCopy(SfxId id, float left, float right, bool loop);
 
   mutable std::mutex mu_;
   int sfx_volume_ = 100;
   int music_volume_ = 100;
-  PcmBuffer sfx_[static_cast<int>(SfxId::Count)];
-  Voice voices_[12]{};
+  Bank bank_[static_cast<int>(SfxId::Count)];
   PcmBuffer music_{};
   double music_cursor_ = 0;
   bool music_on_ = false;

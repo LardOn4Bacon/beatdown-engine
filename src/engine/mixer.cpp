@@ -80,49 +80,76 @@ int Mixer::music_volume() const {
   return music_volume_;
 }
 
-void Mixer::BindSfx(SfxId id, PcmBuffer pcm) {
+void Mixer::BindSfx(SfxId id, PcmBuffer pcm, int copies) {
   std::lock_guard<std::mutex> lock(mu_);
   const int index = static_cast<int>(id);
   if (index < 0 || index >= static_cast<int>(SfxId::Count)) {
     return;
   }
-  sfx_[index] = std::move(pcm);
+  Bank& bank = bank_[index];
+  bank.pcm = std::move(pcm);
+  if (copies < 1) {
+    copies = 1;
+  }
+  if (copies > kMaxCopies) {
+    copies = kMaxCopies;
+  }
+  bank.copies = copies;
+  for (Copy& voice : bank.voice) {
+    voice = {};
+  }
 }
 
 void Mixer::ClearSfx() {
   std::lock_guard<std::mutex> lock(mu_);
-  for (PcmBuffer& pcm : sfx_) {
-    pcm = {};
-  }
-  for (Voice& voice : voices_) {
-    voice.on = false;
+  for (Bank& bank : bank_) {
+    bank = {};
   }
 }
 
-void Mixer::PlaySfx(SfxId id) {
-  std::lock_guard<std::mutex> lock(mu_);
+void Mixer::StartCopy(SfxId id, float left, float right, bool loop) {
   const int index = static_cast<int>(id);
-  if (index < 0 || index >= static_cast<int>(SfxId::Count) || sfx_[index].frames() < 1) {
+  if (index < 0 || index >= static_cast<int>(SfxId::Count)) {
     return;
   }
-  Voice* slot = nullptr;
-  for (Voice& voice : voices_) {
-    if (!voice.on) {
-      slot = &voice;
+  Bank& bank = bank_[index];
+  if (bank.pcm.frames() < 1) {
+    return;
+  }
+  int slot = -1;
+  for (int i = 0; i < bank.copies; ++i) {
+    if (!bank.voice[i].on) {
+      slot = i;
       break;
     }
   }
-  if (slot == nullptr) {
-    slot = &voices_[0];
-    for (Voice& voice : voices_) {
-      if (voice.cursor > slot->cursor) {
-        slot = &voice;
-      }
-    }
+  if (slot < 0) {
+    slot = 0;
   }
-  slot->id = id;
-  slot->cursor = 0;
-  slot->on = true;
+  Copy& voice = bank.voice[slot];
+  voice.cursor = 0;
+  voice.on = true;
+  voice.loop = loop;
+  voice.left = left;
+  voice.right = right;
+}
+
+void Mixer::PlaySfx(SfxId id) { PlaySfx(id, 1.f, 1.f, false); }
+
+void Mixer::PlaySfx(SfxId id, float left, float right, bool loop) {
+  std::lock_guard<std::mutex> lock(mu_);
+  StartCopy(id, left, right, loop);
+}
+
+void Mixer::StopSfx(SfxId id) {
+  std::lock_guard<std::mutex> lock(mu_);
+  const int index = static_cast<int>(id);
+  if (index < 0 || index >= static_cast<int>(SfxId::Count)) {
+    return;
+  }
+  for (Copy& voice : bank_[index].voice) {
+    voice = {};
+  }
 }
 
 void Mixer::SetMusic(PcmBuffer pcm, bool loop) {
@@ -203,7 +230,8 @@ int16_t Mixer::At(const PcmBuffer& pcm, int channel, double frame) const {
   return static_cast<int16_t>(std::lround(static_cast<double>(a) + (static_cast<double>(b - a) * frac)));
 }
 
-void Mixer::MixSource(const PcmBuffer& pcm, double& cursor, bool loop, int gain, int frames, int32_t* acc) {
+void Mixer::MixSource(const PcmBuffer& pcm, double& cursor, bool loop, int gain, float left_g, float right_g, int frames,
+                      int32_t* acc) {
   if (pcm.frames() < 1 || gain == 0) {
     if (gain == 0 && pcm.frames() > 0) {
       const double step = static_cast<double>(pcm.rate) / static_cast<double>(kRate);
@@ -226,8 +254,9 @@ void Mixer::MixSource(const PcmBuffer& pcm, double& cursor, bool loop, int gain,
       }
       cursor -= pcm.frames();
     }
-    const int left = At(pcm, 0, cursor) * gain / 100;
-    const int right = (pcm.channels == 2 ? At(pcm, 1, cursor) : At(pcm, 0, cursor)) * gain / 100;
+    const int left = static_cast<int>(std::lround(static_cast<double>(At(pcm, 0, cursor) * gain / 100) * left_g));
+    const int right_sample = pcm.channels == 2 ? At(pcm, 1, cursor) : At(pcm, 0, cursor);
+    const int right = static_cast<int>(std::lround(static_cast<double>(right_sample * gain / 100) * right_g));
     acc[static_cast<size_t>(i) * 2] += left;
     acc[static_cast<size_t>(i) * 2 + 1] += right;
     cursor += step;
@@ -240,19 +269,21 @@ void Mixer::Render(int16_t* dst, int frames) {
   }
   std::lock_guard<std::mutex> lock(mu_);
   std::vector<int32_t> acc(static_cast<size_t>(frames) * kChannels, 0);
-  for (Voice& voice : voices_) {
-    if (!voice.on) {
-      continue;
-    }
-    const PcmBuffer& pcm = sfx_[static_cast<int>(voice.id)];
-    const double before = voice.cursor;
-    MixSource(pcm, voice.cursor, false, sfx_volume_, frames, acc.data());
-    if (voice.cursor >= pcm.frames() || (voice.cursor == before && pcm.frames() < 1)) {
-      voice.on = false;
+  for (Bank& bank : bank_) {
+    for (int i = 0; i < bank.copies; ++i) {
+      Copy& voice = bank.voice[i];
+      if (!voice.on) {
+        continue;
+      }
+      const double before = voice.cursor;
+      MixSource(bank.pcm, voice.cursor, voice.loop, sfx_volume_, voice.left, voice.right, frames, acc.data());
+      if (!voice.loop && (voice.cursor >= bank.pcm.frames() || (voice.cursor == before && bank.pcm.frames() < 1))) {
+        voice.on = false;
+      }
     }
   }
   if (music_on_ && !music_paused_) {
-    MixSource(music_, music_cursor_, music_loop_, music_volume_, frames, acc.data());
+    MixSource(music_, music_cursor_, music_loop_, music_volume_, 1.f, 1.f, frames, acc.data());
     if (!music_loop_ && music_cursor_ >= music_.frames()) {
       music_on_ = false;
     }
@@ -316,9 +347,9 @@ std::string WriteAudioTest(const std::string& path) {
   mixer.SetMusicVolume(25);
   const int frames = Mixer::kRate / 4;
   mixer.BindSfx(SfxId::Click, Tone(Mixer::kRate, frames, 8000, 440));
-  mixer.BindSfx(SfxId::Swing, Tone(Mixer::kRate, frames, 6000, 660));
+  mixer.BindSfx(SfxId::Whoosh, Tone(Mixer::kRate, frames, 6000, 660));
   mixer.PlaySfx(SfxId::Click);
-  mixer.PlaySfx(SfxId::Swing);
+  mixer.PlaySfx(SfxId::Whoosh);
   mixer.SetMusic(Tone(Mixer::kRate, frames, 4000, 220), false);
   PcmBuffer out;
   out.rate = Mixer::kRate;

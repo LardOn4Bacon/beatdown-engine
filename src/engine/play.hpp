@@ -406,7 +406,7 @@ class Playfield {
   void ShowCash(Actor& actor);
   int Pay(Actor& from, Actor& to, int amount);
   int SelectedLeader() const;
-  void Cue(SfxId id);
+  void Cue(SfxId id, bool positional, int tile_x, int tile_y);
 
   UnitTiming timing_{};
   int width_ = 0;

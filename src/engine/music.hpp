@@ -9,10 +9,9 @@
 namespace bd {
 
 // A ripped CD track. `number` is the first integer in the file name, or -1
-// when the name has none. docs/formats/map-objects.md: settings +0x24 is the
-// CD track. Values below 2 mean a random track numbered 5 or higher.
-// "2 or more picks that track" is marked as a guess there; PickMissionTrack
-// follows that guess and says so in `why` when asked.
+// when the name has none. Track numbers follow docs/rules/audio-video.md.
+// The disc has 15 tracks. Track 1 is data. 2 is the menu, 3 a win, 4 a loss.
+// A mission uses the map value, or the random rule in 0x413dd0.
 
 struct MusicFile {
   int number = -1;
@@ -27,32 +26,41 @@ struct MusicLibrary {
 
 MusicLibrary ScanMusicDir(const std::string& dir);
 
-// Empty path means no track. Not an error: missing music is not fatal.
-std::string PickMissionTrack(const std::vector<MusicFile>& files, uint32_t cd_track, uint32_t rng, std::string* why);
+inline constexpr int kDiscTracks = 15;
+inline constexpr int kMenuTrack = 2;
+inline constexpr int kWinTrack = 3;
+inline constexpr int kLossTrack = 4;
+
+// 0x413dd0. N below 5 plays nothing (returns 0). Otherwise time_ms % N, and
+// a result under 5 has 5 added. With N = 15 that is tracks 5..14, and 5..9
+// are twice as likely as 10..14. Track 15 is never random.
+int RandomCdTrack(uint32_t time_ms, int track_count);
+
+// Low 16 bits of the map value. 2 or more plays that track (nothing if it is
+// above the disc). 0 or 1 uses RandomCdTrack.
+int MissionCdTrack(uint32_t map_value, uint32_t time_ms, int track_count);
 
 class MusicSession {
  public:
   void Open(const std::string& dir);
   const MusicLibrary& library() const { return library_; }
-  bool menu() const { return menu_; }
+  int current() const { return number_; }
 
-  void PlayMenu(Mixer& mixer);
-  void PlayMission(Mixer& mixer, uint32_t cd_track, uint32_t rng);
+  // loop waits one second after the track ends, then plays it again.
+  // A missing file is logged and plays nothing.
+  void PlayNumber(Mixer& mixer, int number, bool loop);
   void Stop(Mixer& mixer);
-  // Menu playback advances to the next file when the current one ends.
-  void Poll(Mixer& mixer);
+  void Poll(Mixer& mixer, int64_t now_ms);
 
  private:
-  bool Start(Mixer& mixer, const MusicFile& file, bool loop);
+  bool Start(Mixer& mixer);
 
   MusicLibrary library_{};
   bool opened_ = false;
-  bool menu_ = false;
-  bool started_ = false;
-  int index_ = 0;
-  int misses_ = 0;
-  std::string mission_key_;
-  uint32_t rng_ = 1;
+  int number_ = 0;
+  bool loop_ = false;
+  bool playing_ = false;
+  int64_t ended_ms_ = 0;
 };
 
 }  // namespace bd

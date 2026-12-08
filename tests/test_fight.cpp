@@ -742,7 +742,9 @@ void TestDeathCue() {
   bd::Playfield play;
   play.Reset(Mission(8, 8, {Man(0, 2, 2, 0, 0, 20)}), tiles, bd::ShippedTiming(), false);
   struct Sink {
-    static void On(void* user, bd::SfxId id) { static_cast<std::vector<int>*>(user)->push_back(static_cast<int>(id)); }
+    static void On(void* user, bd::SfxId id, bool, int, int) {
+      static_cast<std::vector<int>*>(user)->push_back(static_cast<int>(id));
+    }
   };
   std::vector<int> ids;
   play.SetSfx(&Sink::On, &ids);

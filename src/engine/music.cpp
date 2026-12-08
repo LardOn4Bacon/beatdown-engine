@@ -91,39 +91,29 @@ MusicLibrary ScanMusicDir(const std::string& dir) {
   return library;
 }
 
-std::string PickMissionTrack(const std::vector<MusicFile>& files, uint32_t cd_track, uint32_t rng, std::string* why) {
-  if (cd_track >= 2) {
-    // map-objects.md marks this as a guess: 2 or more picks that track.
-    for (const MusicFile& file : files) {
-      if (file.number == static_cast<int>(cd_track)) {
-        if (why) {
-          why->clear();
-        }
-        return file.path;
-      }
-    }
-    if (why) {
-      *why = "music track " + std::to_string(cd_track) + " is not in the folder";
-    }
-    return {};
+int RandomCdTrack(uint32_t time_ms, int track_count) {
+  if (track_count < 5) {
+    return 0;
   }
-  std::vector<const MusicFile*> pool;
-  for (const MusicFile& file : files) {
-    if (file.number >= 5) {
-      pool.push_back(&file);
+  uint32_t result = time_ms % static_cast<uint32_t>(track_count);
+  if (result < 5) {
+    result += 5;
+  }
+  return static_cast<int>(result);
+}
+
+int MissionCdTrack(uint32_t map_value, uint32_t time_ms, int track_count) {
+  if (track_count < 5) {
+    return 0;
+  }
+  const uint32_t low = map_value & 0xffffu;
+  if (low >= 2) {
+    if (low > static_cast<uint32_t>(track_count)) {
+      return 0;
     }
+    return static_cast<int>(low);
   }
-  if (pool.empty()) {
-    if (why) {
-      *why = "music: no ripped track numbered 5 or higher";
-    }
-    return {};
-  }
-  const uint32_t pick = rng % static_cast<uint32_t>(pool.size());
-  if (why) {
-    why->clear();
-  }
-  return pool[pick]->path;
+  return RandomCdTrack(time_ms, track_count);
 }
 
 void MusicSession::Open(const std::string& dir) {
@@ -140,102 +130,72 @@ void MusicSession::Open(const std::string& dir) {
   Log("music: " + std::to_string(library_.files.size()) + " tracks in " + dir);
 }
 
-bool MusicSession::Start(Mixer& mixer, const MusicFile& file, bool loop) {
-  PcmBuffer pcm;
-  const std::string error = LoadPcmFile(file.path, pcm);
-  if (!error.empty()) {
-    Log("music: " + file.name + ": " + error);
-    mixer.ClearMusic();
-    return false;
-  }
-  Log(std::string("music play ") + file.name + (loop ? " loop" : ""));
-  mixer.SetMusic(std::move(pcm), loop);
-  return true;
-}
-
-void MusicSession::PlayMenu(Mixer& mixer) {
-  if (menu_ && started_) {
-    return;
-  }
-  menu_ = true;
-  started_ = false;
-  index_ = 0;
-  misses_ = 0;
-  mission_key_.clear();
-  if (library_.files.empty()) {
-    mixer.ClearMusic();
-    return;
-  }
-  // Menus have no CD track in the specs. Play the folder in order.
-  started_ = Start(mixer, library_.files[0], false);
-  if (!started_) {
-    misses_ = 1;
-    index_ = library_.files.size() > 1 ? 1 : 0;
-  }
-}
-
-void MusicSession::PlayMission(Mixer& mixer, uint32_t cd_track, uint32_t rng) {
-  const std::string key = std::to_string(cd_track);
-  if (!menu_ && mission_key_ == key && (mixer.music_active() || library_.files.empty())) {
-    return;
-  }
-  menu_ = false;
-  started_ = false;
-  mission_key_ = key;
-  rng_ = rng == 0 ? 1 : rng;
-  std::string why;
-  const std::string path = PickMissionTrack(library_.files, cd_track, rng_, &why);
-  if (path.empty()) {
-    if (!why.empty()) {
-      Log(why);
-    }
-    mixer.ClearMusic();
-    return;
-  }
-  MusicFile file;
-  file.path = path;
-  file.name = path;
+bool MusicSession::Start(Mixer& mixer) {
+  const MusicFile* file = nullptr;
   for (const MusicFile& known : library_.files) {
-    if (known.path == path) {
-      file = known;
+    if (known.number == number_) {
+      file = &known;
       break;
     }
   }
-  Start(mixer, file, true);
+  if (file == nullptr) {
+    if (opened_ && number_ > 0) {
+      Log("music: track " + std::to_string(number_) + " is not in the folder");
+    }
+    mixer.ClearMusic();
+    playing_ = false;
+    return false;
+  }
+  PcmBuffer pcm;
+  const std::string error = LoadPcmFile(file->path, pcm);
+  if (!error.empty()) {
+    Log("music: " + file->name + ": " + error);
+    mixer.ClearMusic();
+    playing_ = false;
+    return false;
+  }
+  Log(std::string("music play ") + file->name + (loop_ ? " loop" : ""));
+  mixer.SetMusic(std::move(pcm), false);
+  playing_ = true;
+  ended_ms_ = 0;
+  return true;
+}
+
+void MusicSession::PlayNumber(Mixer& mixer, int number, bool loop) {
+  if (number <= 0) {
+    Stop(mixer);
+    return;
+  }
+  if (playing_ && number_ == number && loop_ == loop && mixer.music_active()) {
+    return;
+  }
+  number_ = number;
+  loop_ = loop;
+  Start(mixer);
 }
 
 void MusicSession::Stop(Mixer& mixer) {
-  menu_ = false;
-  started_ = false;
-  mission_key_.clear();
+  number_ = 0;
+  loop_ = false;
+  playing_ = false;
+  ended_ms_ = 0;
   mixer.ClearMusic();
 }
 
-void MusicSession::Poll(Mixer& mixer) {
-  if (!menu_ || library_.files.empty()) {
+void MusicSession::Poll(Mixer& mixer, int64_t now_ms) {
+  if (!playing_ || !loop_ || number_ <= 0) {
     return;
   }
   if (mixer.music_active()) {
+    ended_ms_ = 0;
     return;
   }
-  if (!started_) {
-    if (misses_ >= static_cast<int>(library_.files.size())) {
-      menu_ = false;
-      return;
-    }
-    const int index = index_ % static_cast<int>(library_.files.size());
-    started_ = Start(mixer, library_.files[static_cast<size_t>(index)], false);
-    if (!started_) {
-      ++misses_;
-      index_ = (index_ + 1) % static_cast<int>(library_.files.size());
-    }
+  if (ended_ms_ == 0) {
+    ended_ms_ = now_ms;
     return;
   }
-  misses_ = 0;
-  index_ = (index_ + 1) % static_cast<int>(library_.files.size());
-  started_ = Start(mixer, library_.files[static_cast<size_t>(index_)], false);
-  if (!started_) {
-    ++misses_;
+  if (now_ms - ended_ms_ >= 1000) {
+    Start(mixer);
   }
 }
 

@@ -66,10 +66,42 @@ std::string ResolveMusicDir(const Options& options) {
   return ReadConfFile(ConfigDir() + "/settings.cfg", "music");
 }
 
-void CueMixer(void* user, SfxId id) {
-  if (user != nullptr) {
-    static_cast<Mixer*>(user)->PlaySfx(id);
+struct AudioOut {
+  Mixer* mixer = nullptr;
+  int cam_x = 0;
+  int cam_y = 0;
+  int base_w = 640;
+};
+
+void CueMixer(void* user, SfxId id, bool positional, int tile_x, int tile_y) {
+  auto* audio = static_cast<AudioOut*>(user);
+  if (audio == nullptr || audio->mixer == nullptr) {
+    return;
   }
+  if (!positional) {
+    audio->mixer->PlaySfx(id);
+    return;
+  }
+  const PanVolume pan = PositionalPan(tile_x, tile_y, audio->cam_x, audio->cam_y, audio->base_w);
+  if (!pan.play) {
+    return;
+  }
+  audio->mixer->PlaySfx(id, static_cast<float>(pan.left), static_cast<float>(pan.right), false);
+}
+
+std::string FindMovie(const std::string& root, const char* name) {
+  if (root.empty() || name == nullptr) {
+    return {};
+  }
+  const DataDirList found = FindFilesNamed(root, name);
+  if (!found.error.empty() || found.files.empty()) {
+    return {};
+  }
+  const ResolvedPath hit = ResolveDataFile(root, found.files[0]);
+  if (!hit.error.empty()) {
+    return {};
+  }
+  return hit.path;
 }
 
 std::string StartMovie(SmackerMovie& video, Mixer& mixer, const std::string& path) {
@@ -684,21 +716,29 @@ int Run(const Options& options) {
   if (!audio_error.empty()) {
     Log(audio_error + " (missing audio is not fatal)");
   }
-  maps.SetSfx(&CueMixer, &mixer);
+  AudioOut audio_hub;
+  audio_hub.mixer = &mixer;
+  audio_hub.base_w = options.base_w;
+  maps.SetSfx(&CueMixer, &audio_hub);
   MusicSession music;
   if (!music_dir.empty()) {
     music.Open(music_dir);
   }
-  if (!options.headless) {
-    LogSoundBankGap();
+  if (!payload.empty()) {
+    LoadSoundBank(payload, mixer);
   }
   SmackerMovie video;
-  bool intro_noted = false;
+  int intro_step = (shell.skip_intro() || options.viewer || maps.active) ? kStartupMovieCount : 0;
+  int intro_on = -1;
+  bool intro_music = false;
   bool ending_tried = false;
+  bool result_music = false;
+  bool mission_music = false;
+  bool music_key = false;
+  bool menu_held = false;
   double video_us = 0;
-  uint32_t music_rng = static_cast<uint32_t>(clock::now().time_since_epoch().count());
-  if (music_rng == 0) {
-    music_rng = 1;
+  if (shell.skip_intro() && !options.headless) {
+    Log("intro skipped");
   }
   std::vector<double> frame_samples;
   auto previous = clock::now();
@@ -723,9 +763,16 @@ int Run(const Options& options) {
     }
 
     SDL_Event event;
+    bool skip_key = false;
     while (SDL_PollEvent(&event)) {
       if (event.type == SDL_QUIT) {
         quit = true;
+      }
+      if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_c && event.key.repeat == 0) {
+        music_key = true;
+      }
+      if (event.type == SDL_KEYDOWN || event.type == SDL_MOUSEBUTTONDOWN) {
+        skip_key = true;
       }
       input.HandleEvent(event);
     }
@@ -799,7 +846,7 @@ int Run(const Options& options) {
     };
 
     if (video.open()) {
-      if (frame_input.Pressed(Action::Confirm) || frame_input.Pressed(Action::Menu)) {
+      if (skip_key || frame_input.Pressed(Action::Confirm) || frame_input.Pressed(Action::Menu)) {
         Log("video skipped");
         video.Close();
         mixer.SetMusicPaused(false);
@@ -809,7 +856,9 @@ int Run(const Options& options) {
       Navigate(osk, frame_input.left_x, frame_input.left_y, frame_input, static_cast<float>(dt), nav_hold, nav_dx,
                nav_dy);
       if (frame_input.Pressed(Action::Confirm)) {
-        osk.Activate();
+        if (osk.Activate() == OskResult::Append) {
+          mixer.PlaySfx(SfxId::Typing);
+        }
       }
       if (frame_input.Pressed(Action::Cancel)) {
         osk.Backspace();
@@ -833,6 +882,7 @@ int Run(const Options& options) {
         nav_dy = 0;
       } else if (dir != nav_dy || nav_hold >= 0.18f) {
         shell.Move(dir);
+        mixer.PlaySfx(SfxId::MenuClick);
         nav_dy = dir;
         nav_hold = 0.f;
       } else {
@@ -865,14 +915,27 @@ int Run(const Options& options) {
                                     static_cast<int>(std::lround(frame_input.cursor_y)));
           if (hit >= 0) {
             shell.SetIndex(hit);
+            mixer.PlaySfx(SfxId::MenuConfirm);
             apply_shell(shell.Confirm());
           }
         } else {
+          mixer.PlaySfx(SfxId::MenuConfirm);
           apply_shell(shell.Confirm());
         }
       }
       if (frame_input.Pressed(Action::Cancel)) {
         apply_shell(shell.Cancel());
+      }
+      const Uint32 held = SDL_GetMouseState(nullptr, nullptr);
+      const bool over = (held & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0 &&
+                        shell.Hit(static_cast<int>(std::lround(frame_input.cursor_x)),
+                                  static_cast<int>(std::lround(frame_input.cursor_y))) >= 0;
+      if (over && !menu_held) {
+        mixer.PlaySfx(SfxId::MenuHold, 1.f, 1.f, true);
+        menu_held = true;
+      } else if (!over && menu_held) {
+        mixer.StopSfx(SfxId::MenuHold);
+        menu_held = false;
       }
       if (frame_input.Pressed(Action::Menu)) {
         apply_shell(shell.PauseKey());
@@ -1125,6 +1188,9 @@ int Run(const Options& options) {
         }
       }
     }
+    audio_hub.cam_x = static_cast<int>(std::floor(maps.cam_x));
+    audio_hub.cam_y = static_cast<int>(std::floor(maps.cam_y));
+    audio_hub.base_w = options.base_w;
     if (maps.active && shell.screen == ShellScreen::Hidden) {
       const int64_t step = (scripted || menu_scripted || options.sim_set)
                                ? kSimTickMs
@@ -1143,32 +1209,44 @@ int Run(const Options& options) {
     maps.show_fps = shell.show_fps();
     mixer.SetSfxVolume(shell.sfx_volume());
     mixer.SetMusicVolume(shell.music_volume());
-    if (!intro_noted && !options.headless && shell.screen == ShellScreen::Main && !maps.active) {
-      intro_noted = true;
-      if (shell.skip_intro()) {
-        Log("intro skipped");
+    const int64_t wall_ms = std::chrono::duration_cast<std::chrono::milliseconds>(clock::now().time_since_epoch()).count();
+    const bool in_mission = maps.active && shell.screen == ShellScreen::Hidden;
+    if (!video.open() && intro_on >= 0 && intro_on == intro_step && intro_step < kStartupMovieCount) {
+      ++intro_step;
+      intro_on = -1;
+    }
+    if (shell.screen == ShellScreen::Main && !maps.active && !options.viewer && intro_step < kStartupMovieCount &&
+        !video.open()) {
+      const char* name = kStartupMovies[intro_step];
+      const std::string path = FindMovie(payload, name);
+      if (path.empty()) {
+        Log(std::string("video: ") + name + " was not found");
+        ++intro_step;
       } else {
-        // TODO(docs/formats/cpg.md): nichodon.smk is the only named movie.
-        Log("intro: no video filename is specified; nichodon.smk is the ending movie only");
+        const std::string started = StartMovie(video, mixer, path);
+        if (!started.empty()) {
+          Log(started);
+          ++intro_step;
+        } else {
+          intro_on = intro_step;
+          video_us = 0;
+        }
       }
+    }
+    if (!video.open() && intro_step == kStartupMovieCount && !intro_music && shell.screen == ShellScreen::Main &&
+        !maps.active && !options.viewer) {
+      intro_music = true;
+      music.PlayNumber(mixer, kMenuTrack, false);
     }
     if (shell.screen == ShellScreen::Ending) {
       if (!ending_tried && !video.open()) {
         ending_tried = true;
-        std::string movie_path;
-        if (!payload.empty()) {
-          const DataDirList found = FindFilesNamed(payload, "nichodon.smk");
-          if (found.error.empty() && !found.files.empty()) {
-            const ResolvedPath hit = ResolveDataFile(payload, found.files[0]);
-            if (hit.error.empty()) {
-              movie_path = hit.path;
-            }
-          }
-        }
-        if (movie_path.empty()) {
-          Log("video: nichodon.smk was not found; the ending screen stays up");
+        music.Stop(mixer);
+        const std::string path = FindMovie(payload, kEndingMovie);
+        if (path.empty()) {
+          Log(std::string("video: ") + kEndingMovie + " was not found");
         } else {
-          const std::string started = StartMovie(video, mixer, movie_path);
+          const std::string started = StartMovie(video, mixer, path);
           if (!started.empty()) {
             Log(started);
           } else {
@@ -1176,8 +1254,33 @@ int Run(const Options& options) {
           }
         }
       }
-    } else if (!video.open()) {
-      ending_tried = false;
+    }
+    if (shell.screen == ShellScreen::Result && !result_music && !video.open()) {
+      result_music = true;
+      const int track = shell.result_end() == MissionEnd::Win ? kWinTrack : kLossTrack;
+      music.PlayNumber(mixer, track, false);
+    }
+    if (shell.screen != ShellScreen::Result) {
+      result_music = false;
+    }
+    if (in_mission) {
+      if (music_key) {
+        music_key = false;
+        const int track = RandomCdTrack(static_cast<uint32_t>(wall_ms), kDiscTracks);
+        music.PlayNumber(mixer, track, true);
+        mixer.PlaySfx(SfxId::AmmoClick);
+        mission_music = true;
+      } else if (!mission_music) {
+        const uint32_t value = ReadObjectives(maps.renderer().map().settings).cd_track;
+        const int track = MissionCdTrack(value, static_cast<uint32_t>(wall_ms), kDiscTracks);
+        music.PlayNumber(mixer, track, true);
+        mission_music = true;
+      }
+      if (!video.open()) {
+        music.Poll(mixer, wall_ms);
+      }
+    } else {
+      mission_music = false;
     }
     if (video.open()) {
       mixer.SetMusicPaused(true);
@@ -1201,15 +1304,8 @@ int Run(const Options& options) {
           mixer.PushStream(video.audio().data(), samples, video.audio_rate(), video.audio_channels());
         }
       }
-    } else if (!music_dir.empty()) {
+    } else {
       mixer.SetMusicPaused(false);
-      if (maps.active && shell.screen == ShellScreen::Hidden) {
-        const uint32_t track = ReadObjectives(maps.renderer().map().settings).cd_track;
-        music.PlayMission(mixer, track, music_rng);
-      } else if (shell.screen != ShellScreen::Hidden) {
-        music.PlayMenu(mixer);
-        music.Poll(mixer);
-      }
     }
 
     FrameView view;

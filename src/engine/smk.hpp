@@ -12,6 +12,12 @@ namespace bd {
 // name in the specs is the ending, nichodon.smk (docs/formats/cpg.md).
 // No intro file name is specified.
 
+// docs/rules/audio-video.md section 4. Startup is HOT_B, SOAR, STANSUNG.
+// NICHODON plays only when the campaign has no next mission.
+inline constexpr const char* kStartupMovies[] = {"HOT_B.SMK", "SOAR.SMK", "STANSUNG.SMK"};
+inline constexpr int kStartupMovieCount = 3;
+inline constexpr const char* kEndingMovie = "NICHODON.SMK";
+
 class SmackerMovie {
  public:
   SmackerMovie();
