@@ -515,6 +515,16 @@ int Run(const Options& options) {
     Log("menu script: " + options.menu_script + " events " + std::to_string(menu_script.event_count()) + " end " +
         std::to_string(menu_script.end_ms()) + "ms");
   }
+  // kill is a test verb. It is not a player order and is refused outside a
+  // headless --script run. A menu script is not that channel.
+  if (menu_scripted && menu_script.has_kill()) {
+    Log("kill is only valid with --headless and --script");
+    return 1;
+  }
+  if (scripted && script.has_kill() && !options.headless) {
+    Log("kill is only valid with --headless and --script");
+    return 1;
+  }
 
   Framebuffer fb(options.base_w, options.base_h);
   Input input(bindings, options.base_w, options.base_h);
@@ -961,6 +971,21 @@ int Run(const Options& options) {
         } else if (order.kind == ScriptOrder::Kind::Move) {
           const bool sent = maps.PlayOrderCell(order.x, order.y);
           Log("move " + std::to_string(order.x) + "," + std::to_string(order.y) + (sent ? " sent" : " idle"));
+        } else if (order.kind == ScriptOrder::Kind::Kill) {
+          if (!options.headless || options.script.empty() || drive != &script) {
+            Log("kill is only valid with --headless and --script");
+            code = 1;
+            quit = true;
+            break;
+          }
+          const int id = order.ids.empty() ? -1 : order.ids.front();
+          if (!maps.PlayDebugKill(id)) {
+            Log("kill " + std::to_string(id) + " failed");
+            code = 1;
+            quit = true;
+            break;
+          }
+          Log("debug kill " + std::to_string(id));
         }
       }
     }

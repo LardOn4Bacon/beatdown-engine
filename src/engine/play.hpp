@@ -164,6 +164,9 @@ class Playfield {
   // One attack cycle per order, aimed at the target's cell at this moment.
   // docs/rules/combat.md section 2. The cell is not tracked after this call.
   bool Attack(int target_slot);
+  // Test-only. Sets hp to 0 and credits the death, then the usual death check
+  // runs on the next tick. Not a player order.
+  bool DebugKill(int slot);
   int HitAny(int world_x, int world_y) const;
 
   bool Recruit(int type);

@@ -385,6 +385,19 @@ void TestGroupAttack() {
   CHECK(guns.state(2) != 3);
 }
 
+void TestDebugKill() {
+  const bd::Tileset tiles = OpenTiles();
+  bd::Playfield play;
+  play.Reset(Mission(8, 6, {Man(0, 2, 2, 0, 7, 100), Man(32, 4, 2, 1, 7, 80)}), tiles, bd::ShippedTiming(), false);
+  CHECK(play.alive(1) == 1);
+  CHECK(play.DebugKill(32));
+  CHECK(play.hp(32) == 0);
+  CHECK(play.alive(1) == 0);
+  play.Tick(bd::kSimTickMs);
+  CHECK(play.state(32) == 0x16);
+  CHECK(!play.DebugKill(32));
+}
+
 void TestDeterminism() {
   const bd::Tileset tiles = OpenTiles();
   const bd::UnitTiming timing = bd::ShippedTiming();
@@ -413,6 +426,7 @@ int TestFight() {
   TestChaseGivesUp();
   TestUnreachableRangedGivesUp();
   TestGroupAttack();
+  TestDebugKill();
   TestMultiplayerStands();
   TestDefaultCamera();
   TestDeterminism();

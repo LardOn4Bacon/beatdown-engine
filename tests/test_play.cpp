@@ -361,6 +361,11 @@ void TestScript() {
   CHECK(second.size() == 1);
   CHECK(second[0].kind == bd::ScriptOrder::Kind::Move);
   CHECK(second[0].x == 10 && second[0].y == 4);
+
+  const auto killed = bd::Script::Parse("0 kill 32\n");
+  CHECK(killed);
+  CHECK(killed.value.has_kill());
+  CHECK(!script.value.has_kill());
 }
 
 void TestAimAndPixels() {

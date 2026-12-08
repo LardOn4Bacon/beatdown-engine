@@ -237,6 +237,17 @@ Result<Script> Script::Parse(std::string_view text) {
       }
       event.kind = Event::Kind::Attack;
       event.code = *id;
+    } else if (words[1] == "kill") {
+      if (words.size() != 3) {
+        return Result<Script>::Fail("script line " + std::to_string(line_no) + " wants: time kill id");
+      }
+      const std::optional<int> id = ParseInt(words[2]);
+      if (!id || *id < 0) {
+        return Result<Script>::Fail("script line " + std::to_string(line_no) + " has a bad kill id");
+      }
+      event.kind = Event::Kind::Kill;
+      event.code = *id;
+      script.has_kill_ = true;
     } else if (words[1] == "move") {
       if (words.size() != 3) {
         return Result<Script>::Fail("script line " + std::to_string(line_no) + " wants: time move X,Y");
@@ -249,7 +260,8 @@ Result<Script> Script::Parse(std::string_view text) {
       event.x = cell->first;
       event.y = cell->second;
     } else {
-      return Result<Script>::Fail("script line " + std::to_string(line_no) + " wants button, axis, cursor, select, attack, or move");
+      return Result<Script>::Fail("script line " + std::to_string(line_no) +
+                                 " wants button, axis, cursor, select, attack, move, or kill");
     }
     script.events_.push_back(event);
     if (end == text.size()) {
@@ -295,6 +307,11 @@ void Script::AdvanceTo(int64_t time_ms) {
       order.kind = ScriptOrder::Kind::Move;
       order.x = event.x;
       order.y = event.y;
+      ready_.push_back(std::move(order));
+    } else if (event.kind == Event::Kind::Kill) {
+      ScriptOrder order;
+      order.kind = ScriptOrder::Kind::Kill;
+      order.ids.push_back(event.code);
       ready_.push_back(std::move(order));
     }
     ++next_;

@@ -245,6 +245,16 @@ add_test(NAME group_attack
     $<TARGET_FILE:beatdown>
     ${CMAKE_CURRENT_BINARY_DIR}/fixtures
 )
+add_test(NAME debug_kill
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/debug_kill.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    ${CMAKE_SOURCE_DIR}/tests/debug_kill.txt
+)
+set_tests_properties(debug_kill PROPERTIES
+  DEPENDS gen_fixtures
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+)
 add_test(NAME menu_quit
   COMMAND beatdown
     --headless

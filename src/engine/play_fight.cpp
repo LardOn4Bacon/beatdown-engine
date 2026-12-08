@@ -433,6 +433,20 @@ bool Playfield::Attack(int target) {
   return any;
 }
 
+bool Playfield::DebugKill(int slot) {
+  if (slot < 0 || slot >= static_cast<int>(actors_.size())) {
+    return false;
+  }
+  Actor& actor = actors_[static_cast<size_t>(slot)];
+  if (!actor.seen || !actor.used || actor.hp <= 0 || actor.state >= 0x16) {
+    return false;
+  }
+  actor.hp = 0;
+  // Same alive-count update a lethal hit uses. No killer, so no kill tally.
+  CreditKill(-1, slot);
+  return true;
+}
+
 int Playfield::HitAny(int world_x, int world_y) const {
   int best = -1;
   int best_rank = -1;

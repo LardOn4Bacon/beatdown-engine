@@ -146,6 +146,7 @@ struct MapSession {
   FightBenchStats CombatBench(int ticks);
   int PlayUnitAt(int world_x, int world_y) const { return play_.HitAny(world_x, world_y); }
   bool PlayAttack(int slot) { return play_.Attack(slot); }
+  bool PlayDebugKill(int slot) { return play_.DebugKill(slot); }
   void LogPlay() const { play_.LogState(); }
   void SetDebugEvery(int ticks) { play_.SetDebugEvery(ticks); }
   int SelectedCount() const { return play_.selected_count(); }
