@@ -31,11 +31,22 @@ if grep -q '\[beatdown\] video:' "$root/with.log"; then
 fi
 ticks "$root/plain.log" > "$root/plain.ticks"
 ticks "$root/with.log" > "$root/with.ticks"
-if ! cmp -s "$root/plain.ticks" "$root/with.ticks"; then
-  echo "tick log changed when VIDIWELL was present" >&2
-  diff -u "$root/plain.ticks" "$root/with.ticks" >&2 || true
-  exit 1
-fi
+python3 - "$root/plain.ticks" "$root/with.ticks" << 'PY'
+import sys
+plain = open(sys.argv[1]).read().splitlines()
+with_movies = open(sys.argv[2]).read().splitlines()
+if plain == with_movies:
+    raise SystemExit(0)
+print("tick log changed when VIDIWELL was present", file=sys.stderr)
+for index, (left, right) in enumerate(zip(plain, with_movies), 1):
+    if left != right:
+        print(f"{index}: {left}", file=sys.stderr)
+        print(f"{index}: {right}", file=sys.stderr)
+        break
+else:
+    print(f"length {len(plain)} vs {len(with_movies)}", file=sys.stderr)
+raise SystemExit(1)
+PY
 if [ ! -s "$root/plain.ticks" ]; then
   echo "script produced no sim log" >&2
   exit 1
