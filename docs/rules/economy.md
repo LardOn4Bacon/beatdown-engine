@@ -24,7 +24,7 @@ Only the fields the rules use:
 | +0x12 | u16 | cash handed over by hookers | `0x401810` |
 | +0x16 | u16 | members ever: +1 for each member in the map at load (`0x416db0`), +1 per recruit (`0x412210`). Never goes down | |
 | +0x20 | u16 | members alive. +1 per member at load (`0x416db0`), +1 per recruit (`0x4123e0`), -1 per death (`0x40edc0`) | |
-| +0x2c | u16 | computer-controlled gang (non-zero = AI runs it) | load (**guess:** from the map settings block) |
+| +0x2c | u16 | computer-controlled gang (non-zero = AI runs it) | `0x403130`: set to 1 for gangs 1-4 when a single-player mission starts, never for gang 0. Not read from the map (see [m1-notes.md](m1-notes.md)) |
 | +0x2e | u16 | under attack, set to 1 on every hit | combat |
 | +0x30 | u32 | under-attack expiry = hit time + 500 ms | combat |
 
@@ -116,5 +116,5 @@ Kills of the gang's own members aren't counted. In single player, the local gang
 
 ## 6. Open guesses
 
-- Where `+0x2c` (AI-controlled) is set. No direct write was found. It probably arrives through a whole-block copy (the gang blocks are saved and loaded as one 0x104-byte block, `0x417120`/`0x417450`) or the network setup. Confirm by watching the block after loading a single-player mission.
+- Whether other single-player paths into a mission (not the campaign menu) also set `+0x2c`. Confirm by listing every caller of the map loader `0x416db0`.
 - The mugger-vs-victim half-hp test (section 3).

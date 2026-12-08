@@ -63,10 +63,10 @@ except +0x94 / +0x98, which hold stale editor timer values.
 | 0x24 | u8 | owner | 0 red, 1 yellow, 2 blue, 3 green, 4 neutral |
 | 0x26 | u8 | unknown | 0, or 4 on some neutral types 11-13 (**guess:** behaviour variant) |
 | 0x28 | u32 | target | runtime pointer to another record |
-| 0x2c | u8 | unknown | 0-100, gang units only (**guess:** an AI percentage such as aggression) |
+| 0x2c | u8 | ammo | rounds carried (0-100 in shipped maps). Ammo is not in the unit-type table (units.md). The gang AI refills it when it picks a target, so 0 on a gang unit is harmless (ai.md) |
 | 0x2d | u8 | running | runtime; picks the run animation |
 | 0x30 | u16 | money | cash carried. Moves between units when pimping or mugging (`0x401480`, `0x401810`). The carry limit comes from the unit-type table. A dead unit that still has money gets an extra marker (**guess:** dead loot to pick up) |
-| 0x32 | u16 | value | per type, e.g. 600 for type 7, 400 for type 8, 3000 for type 1 (**guess:** score or bounty) |
+| 0x32 | u16 | cash cap | the most cash this unit can carry. Spawned units copy the type table's cash cap (units.md). The record can differ: M1's Pipeguys hold 400 where the table says 600 |
 | 0x36 | i16 | hp | current hit points. The unit is alive while > 0 |
 | 0x38 | i16 | max hp | the health bar shows hp / max hp. Shipped values match the type table default in most records |
 | 0x3c | u32 | timer base | the loader sets it to the current time |
@@ -245,6 +245,6 @@ Proof images stay out of the repo.
 ## Open questions
 
 1. The exact sprite anchor (see Screen placement).
-2. +0x26, +0x2c, +0x32, +0x81 meanings, and the S kind values.
+2. +0x26 (partly known: ai.md section 7) and the S kind values. +0x2c is ammo, +0x32 is the cash cap and +0x81 is loop vs. ping-pong (ai.md section 3).
 3. Which neutral type is which character. The briefings name some
    characters, but the map does not store names.

@@ -31,7 +31,7 @@ A unit with an order above `0x14` can't be given an attack (`0x40ca30`). A cuffe
 
 ## 3. Computer gangs
 
-A gang is computer-run when its gang block `+0x2c` is non-zero (see economy.md). Its members are skipped while cuffed.
+A gang is computer-run when its gang block `+0x2c` is non-zero (see economy.md). In a single-player mission every gang but the player's (gangs 1-4) is computer-run, set by `0x403130` once the briefing screen has loaded the map. Its members are skipped while cuffed.
 
 ### Idle: routes (`0x421c20`, `0x420dc0`)
 
@@ -153,6 +153,6 @@ There is no random hit chance or damage.
 ## 9. Open guesses
 
 - Meaning of map rect kind 5 (trespass zone). Confirm by standing a member inside such a rectangle near a cop in the original.
-- Where the AI-controlled flag (gang `+0x2c`) is set.
+- Whether single-player paths other than the campaign menu set the AI flag (gang `+0x2c`); see economy.md.
 - Bytes 0, 1 and 3 of the `+0x26` behaviour entries.
 - The hooker job order codes (`0x0d`-`0x0f`) are traced only far enough for the economy rules.
