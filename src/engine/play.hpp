@@ -92,10 +92,12 @@ inline constexpr int kPayPx = 66;
 inline constexpr int kDonPx = 297;
 inline constexpr int kMarkerSteps = 16;
 
-// economy.md open guess: nothing writes gang +0x2c. In single player the rival
-// gangs are the computer. provisional.
+// docs/rules/economy.md, docs/rules/ai.md, docs/rules/m1-notes.md.
+// Single-player mission start sets the computer-run flag on gangs 1-4.
+// Gang 0 is the local player and is never computer-run. Multiplayer does not
+// set the flag (docs/formats/cpg.md).
 inline constexpr int kComputerOwnerLo = 1;
-inline constexpr int kComputerOwnerHi = 3;
+inline constexpr int kComputerOwnerHi = 4;
 
 inline constexpr Color kShotBullet{255, 240, 80, 255};
 inline constexpr Color kShotBomb{255, 120, 20, 255};
@@ -147,7 +149,7 @@ uint32_t NextRand(uint32_t seed, int& value);
 
 class Playfield {
  public:
-  // rival_ai is the single-player provisional: owners 1-3 are computer gangs.
+  // rival_ai is single-player mission start: gangs 1-4 are computer-run.
   // Multiplayer maps (docs/formats/cpg.md, mp*.map) pass false.
   void Reset(const MissionMap& map, const Tileset& tiles, const UnitTiming& timing, bool rival_ai = true);
   void Tick(int64_t dt_ms);
@@ -189,6 +191,7 @@ class Playfield {
   int world_y(int slot) const;
   int facing(int slot) const;
   int state(int slot) const;
+  int frame_of(int slot) const;
   // True when the slot was loaded from the map. Stays true after the death fade
   // (state 0xFE) so a kill target still counts. docs/formats/map-objects.md.
   bool slot_seen(int slot) const;
@@ -203,6 +206,8 @@ class Playfield {
   int alive(int gang) const;
   int bombs() const { return bombs_; }
   int computer_gangs() const;
+  // Gang block +0x2c. True for gangs 1-4 after a single-player mission start.
+  bool computer_run(int gang) const;
   uint32_t seed() const { return rng_; }
   int64_t now() const { return now_; }
   bool running(int slot) const;
@@ -244,8 +249,6 @@ class Playfield {
     // Player melee order that is still walking up. -1 when there is none.
     // A diagonal neighbour is in range (Chebyshev 1). combat.md section 6.
     int closing = -1;
-    // Target a chase just gave up on. The pick scan would otherwise take it again.
-    int avoid = -1;
     bool attacking = false;
     bool running = false;
     bool selected = false;
@@ -362,7 +365,8 @@ class Playfield {
   bool SightBlocked(int x0, int y0, int x1, int y1) const;
   bool SightAt(int px, int py) const;
   bool MeleeWall(int cx, int cy, int nx, int ny) const;
-  bool AxisRange(const Actor& a, const Actor& b, int px) const;
+  // Straight-line distance. "Within N px" in ai.md and combat.md (350, 310, 198).
+  bool WithinPx(const Actor& a, const Actor& b, int px) const;
   int Euclid2(int x0, int y0, int x1, int y1) const;
   void FaceCell(Actor& actor, int cell_x, int cell_y);
   void FacedCell(const Actor& actor, int& x, int& y) const;

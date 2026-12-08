@@ -115,8 +115,11 @@ int Playfield::Euclid2(int x0, int y0, int x1, int y1) const {
   return dx * dx + dy * dy;
 }
 
-bool Playfield::AxisRange(const Actor& a, const Actor& b, int px) const {
-  return std::abs(a.world_x - b.world_x) <= px && std::abs(a.world_y - b.world_y) <= px;
+bool Playfield::WithinPx(const Actor& a, const Actor& b, int px) const {
+  const int64_t dx = static_cast<int64_t>(a.world_x) - b.world_x;
+  const int64_t dy = static_cast<int64_t>(a.world_y) - b.world_y;
+  const int64_t limit = static_cast<int64_t>(px) * static_cast<int64_t>(px);
+  return dx * dx + dy * dy <= limit;
 }
 
 bool Playfield::SightAt(int px, int py) const {
@@ -345,7 +348,7 @@ bool Playfield::CanStrike(const Actor& actor, const Actor& target) const {
     return ISqrt(static_cast<int64_t>(dx) * dx + static_cast<int64_t>(dy) * dy) <= kFlamePx;
   }
   const int see = cls == 5 ? kIllinatorPx : kShotRangePx;
-  return AxisRange(actor, target, see);
+  return WithinPx(actor, target, see);
 }
 
 void Playfield::FinishClosing(int slot) {
@@ -1009,9 +1012,16 @@ void Playfield::React(int victim, int attacker) {
       return;
     }
     if (actor.player) {
-      if (actor.order == 0) {
+      // combat.md 2.1, ai.md section 4: idle is state 0 with the attack flag clear.
+      // One cycle only. A walk (state 1) or a cycle already running does not swing.
+      if (actor.state == 0 && !actor.attacking) {
         BeginAttack(victim, attacker, false);
       }
+      return;
+    }
+    // ai.md section 3. Only a computer-run gang counterattacks. A human rival does not.
+    if (actor.owner < 0 || actor.owner >= static_cast<int>(gangs_.size()) ||
+        gangs_[static_cast<size_t>(actor.owner)].computer == 0) {
       return;
     }
     actor.ammo = 60;
@@ -1105,14 +1115,14 @@ void Playfield::GangAI(int slot) {
     }
     const Actor& target = actors_[static_cast<size_t>(actor.target)];
     const bool los = !SightBlocked(actor.world_x, actor.world_y, target.world_x, target.world_y);
-    if (AxisRange(actor, target, see) && los) {
+    if (WithinPx(actor, target, see) && los) {
       actor.ammo = 20;
       BeginAttack(slot, actor.target, true);
       return;
     }
     // Counter starts at 1. Above 10 drops the order before another re-path.
+    // The next idle scan can pick the same slot again. ai.md section 3.
     if (actor.path_tries > kGangRepathMax) {
-      actor.avoid = actor.target;
       actor.order = 0;
       actor.target = -1;
       actor.path_tries = 0;
@@ -1129,14 +1139,14 @@ void Playfield::GangAI(int slot) {
   }
   int found = -1;
   for (int i = 0; i < 128; ++i) {
-    if (i == slot || i == actor.avoid) {
+    if (i == slot) {
       continue;
     }
     const Actor& other = actors_[static_cast<size_t>(i)];
     if (!Alive(other) || other.owner == actor.owner || !GangMember(i)) {
       continue;
     }
-    if (!AxisRange(actor, other, see)) {
+    if (!WithinPx(actor, other, see)) {
       continue;
     }
     if (SightBlocked(actor.world_x, actor.world_y, other.world_x, other.world_y)) {
@@ -1153,7 +1163,7 @@ void Playfield::GangAI(int slot) {
       if (i == slot || !Alive(other) || other.owner != actor.owner || other.order != 0x12 || other.target < 0) {
         continue;
       }
-      if (!AxisRange(actor, other, kAllyPx)) {
+      if (!WithinPx(actor, other, kAllyPx)) {
         continue;
       }
       if (SightBlocked(actor.world_x, actor.world_y, other.world_x, other.world_y)) {
@@ -1176,7 +1186,11 @@ void Playfield::GangAI(int slot) {
     actor.chase_hp = actors_[static_cast<size_t>(pick)].hp;
     const Actor& target = actors_[static_cast<size_t>(pick)];
     const bool los = !SightBlocked(actor.world_x, actor.world_y, target.world_x, target.world_y);
-    if (AxisRange(actor, target, see) && los && !actor.stepping) {
+    // ai.md: a member already walking closes in at 231 px / 53 px. Standing
+    // members inside 350 px (310 for Illinator) with a clear line attack.
+    if (actor.stepping) {
+      CloseIn(slot);
+    } else if (WithinPx(actor, target, see) && los) {
       BeginAttack(slot, pick, true);
     } else {
       PathToward(slot, target.world_x / kUnitSubcell, target.world_y / kUnitSubcell);
@@ -1224,7 +1238,7 @@ void Playfield::CopAI(int slot) {
     }
     const Actor& target = actors_[static_cast<size_t>(actor.target)];
     const bool los = !SightBlocked(actor.world_x, actor.world_y, target.world_x, target.world_y);
-    if (AxisRange(actor, target, kAllyPx) && los && !actor.attacking) {
+    if (WithinPx(actor, target, kAllyPx) && los && !actor.attacking) {
       actor.ammo = 20;
       actor.path_tries = 0;
       BeginAttack(slot, actor.target, true);
@@ -1814,12 +1828,19 @@ int Playfield::alive(int gang) const {
 
 int Playfield::computer_gangs() const {
   int count = 0;
-  for (int i = 0; i < 4; ++i) {
+  for (int i = 0; i < static_cast<int>(gangs_.size()); ++i) {
     if (gangs_[static_cast<size_t>(i)].computer != 0) {
       ++count;
     }
   }
   return count;
+}
+
+bool Playfield::computer_run(int gang) const {
+  if (gang < 0 || gang >= static_cast<int>(gangs_.size())) {
+    return false;
+  }
+  return gangs_[static_cast<size_t>(gang)].computer != 0;
 }
 
 int Playfield::score(int gang) const {
