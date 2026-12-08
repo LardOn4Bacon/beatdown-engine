@@ -297,9 +297,18 @@ bool Playfield::CanStrike(const Actor& actor, const Actor& target) const {
   if (cls <= 0) {
     return false;
   }
+  if (SightBlocked(actor.world_x, actor.world_y, target.world_x, target.world_y)) {
+    return false;
+  }
+  // Class 6's flame is 90 px. The 350 px scan only picks the target.
+  // Treating 350 as "can strike" restarts the attack forever and resets the 11 tries.
+  if (cls == 6) {
+    const int dx = actor.world_x - target.world_x;
+    const int dy = actor.world_y - target.world_y;
+    return ISqrt(static_cast<int64_t>(dx) * dx + static_cast<int64_t>(dy) * dy) <= kFlamePx;
+  }
   const int see = cls == 5 ? kIllinatorPx : kShotRangePx;
-  return AxisRange(actor, target, see) &&
-         !SightBlocked(actor.world_x, actor.world_y, target.world_x, target.world_y);
+  return AxisRange(actor, target, see);
 }
 
 void Playfield::FinishClosing(int slot) {
@@ -1020,29 +1029,36 @@ void Playfield::GangAI(int slot) {
       return;
     }
     const Actor& target = actors_[static_cast<size_t>(actor.target)];
-    // An attack cycle still in state 3 must finish. Restarting it here reset
-    // ammo to 20 and wiped the path, so a melee unit inside 350 px never walked
-    // and never gave up. ai.md: after 11 chase tries the order is dropped.
+    // A landed hit means the chase is working, so the 11 tries start over.
+    // An attack that cannot reach does not reset the counter.
+    if (actor.chase_hp >= 0 && target.hp < actor.chase_hp) {
+      actor.path_tries = 0;
+    }
+    actor.chase_hp = target.hp;
+    // Finish the current swing. Counting tries here would reset them every frame.
     if (actor.attacking || actor.state == 3 || actor.state == 4) {
       return;
     }
-    if (CanStrike(actor, target)) {
-      actor.ammo = 20;
+    // ai.md: after 11 chase tries the order is dropped. A path that fails at
+    // once still counts, and so does another attack that did not hurt them.
+    if (actor.path_tries >= kGangGiveUp) {
+      actor.avoid = actor.target;
+      actor.order = 0;
+      actor.target = -1;
       actor.path_tries = 0;
+      actor.chase_hp = -1;
+      actor.attacking = false;
+      if (actor.state == 3 || actor.state == 4) {
+        actor.state = 0;
+        actor.frame = 0;
+      }
+      return;
+    }
+    if (CanStrike(actor, target)) {
+      actor.path_tries += 1;
+      actor.ammo = 20;
       BeginAttack(slot, actor.target, true);
     } else if (actor.path.empty() && !actor.stepping && !actor.waiting) {
-      if (actor.path_tries >= kGangGiveUp) {
-        actor.avoid = actor.target;
-        actor.order = 0;
-        actor.target = -1;
-        actor.path_tries = 0;
-        actor.attacking = false;
-        if (actor.state == 3 || actor.state == 4) {
-          actor.state = 0;
-          actor.frame = 0;
-        }
-        return;
-      }
       actor.path_tries += 1;
       PathToward(slot, target.world_x / kUnitSubcell, target.world_y / kUnitSubcell);
     }
@@ -1096,6 +1112,7 @@ void Playfield::GangAI(int slot) {
     actor.target = pick;
     actor.order = 0x12;
     actor.path_tries = 0;
+    actor.chase_hp = actors_[static_cast<size_t>(pick)].hp;
     if (actor.stepping) {
       CloseIn(slot);
     } else {

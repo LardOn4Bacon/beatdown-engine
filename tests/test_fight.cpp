@@ -269,6 +269,40 @@ void TestChaseGivesUp() {
   CHECK(field.cell_x(32) == 1);
 }
 
+void TestUnreachableRangedGivesUp() {
+  synthetic::SynthDef open;
+  open.index = 0;
+  open.z = 96;
+  open.flags = 0;
+  open.layers.push_back(synthetic::SynthLayer{0, 0, 0, 4, 2, 0, 0});
+  synthetic::SynthDef wall;
+  wall.index = 1;
+  wall.z = 96;
+  wall.flags = 0x39;
+  wall.layers.push_back(synthetic::SynthLayer{0, 0, 0, 4, 2, 0, 0});
+  const std::vector<int16_t> ground(8, 1);
+  const auto bytes = synthetic::MakeCti({open, wall}, {synthetic::SynthImage{4, 2, ground}}, nullptr);
+  const bd::Tileset tiles = bd::ParseCti(bytes.data(), bytes.size()).value;
+  std::vector<uint16_t> cells(8 * 3, 0);
+  for (int y = 0; y < 3; ++y) {
+    cells[static_cast<size_t>(y * 8 + 3)] = 1;
+  }
+  synthetic::SynthMap spec;
+  spec.w = 8;
+  spec.h = 3;
+  spec.play = cells;
+  // Shredda, class 6. Flame is 90 px. Four cells is 132 px, so the burst cannot land.
+  spec.units = {Man(0, 5, 1, 0, 0, 120), Man(35, 1, 1, 1, 6, 80)};
+  const auto map_bytes = synthetic::MakeMap(spec);
+  bd::Playfield field;
+  field.Reset(bd::ParseMap(map_bytes.data(), map_bytes.size()).value, tiles, bd::ShippedTiming());
+  Steps(field, 80);
+  CHECK(field.hp(0) == 120);
+  CHECK(field.order_of(35) == 0);
+  CHECK(field.state(35) != 3);
+  CHECK(field.cell_x(35) == 1);
+}
+
 void TestMultiplayerStands() {
   const bd::Tileset tiles = OpenTiles();
   bd::Playfield play;
@@ -324,6 +358,7 @@ int TestFight() {
   TestEconomy();
   TestMeleeClosesDiagonal();
   TestChaseGivesUp();
+  TestUnreachableRangedGivesUp();
   TestMultiplayerStands();
   TestDefaultCamera();
   TestDeterminism();

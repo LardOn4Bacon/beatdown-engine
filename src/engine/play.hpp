@@ -260,6 +260,8 @@ class Playfield {
     int64_t busy_until = 0;
     int64_t death_stamp = 0;
     int path_tries = 0;
+    // Target hp when this chase last looked. A drop means a hit landed.
+    int chase_hp = -1;
     int wp_count = 0;
     int wp_index = 0;
     int wp_mode = 0;

@@ -762,6 +762,22 @@ int Run(const Options& options) {
     view.command2 = frame_input.Pressed(Action::Command2);
     view.menu = menu;
     view.osk = &osk;
+    // A long headless sim does not need a picture of every tick. mp3 was
+    // spending most of a 60 s run inside the renderer. Draw the last frame.
+    const bool skip_paint = options.headless && options.sim_set && frame_limit > 1 && frame + 1 < frame_limit;
+    if (skip_paint) {
+      if (!options.anim_time_set) {
+        map_time_ms += static_cast<int64_t>(std::llround(dt * 1000.0));
+      }
+      if (scripted || options.sim_set) {
+        script_clock += kSimTickMs;
+      }
+      ++frame;
+      if (frame_limit > 0 && frame >= frame_limit) {
+        quit = true;
+      }
+      continue;
+    }
     if (maps.active && !(view.osk && view.osk->open) && !viewer.open) {
       const auto paint_start = clock::now();
       int box_x0 = anchor_x;
