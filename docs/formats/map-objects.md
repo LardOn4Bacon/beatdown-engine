@@ -187,7 +187,7 @@ check runs every frame.
 | 0x1a | u8 | reach gang: a gang 0-3 |
 | 0x1b, 0x1c | u8 | reach cell x, y. When x != 0 and a unit of the reach gang stands on that cell, that gang is marked as the winner and the mission ends |
 | 0x20 | u8 | night: load `<map>.lmp` (see [lmp.md](lmp.md)) |
-| 0x24 | u32 | CD music track, passed to the CD player at `0x413dd0`. Values below 2 (all shipped maps) mean a random track, 5 or higher. **Guess:** 2 or more picks that track |
+| 0x24 | u32 | CD music track, passed to the CD player at `0x413dd0`. Confirmed: 2 or more plays exactly that disc track, looped; below 2 (all shipped maps) picks a random track in 5..14. Details in [../rules/audio-video.md](../rules/audio-video.md) |
 
 Other bytes are 0 in all shipped maps and nothing reads them.
 
