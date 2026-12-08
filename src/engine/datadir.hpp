@@ -45,8 +45,11 @@ DataDirList ListMapFiles(const std::string& root);
 // Recursive case-insensitive file-name match, relative paths, sorted.
 DataDirList FindFilesNamed(const std::string& root, const std::string& filename);
 
-// Case-insensitive file in one directory. Rejects directories.
+// Case-insensitive file in one directory. Rejects directories. Follows a symlink.
 ResolvedPath FindFileInDir(const std::string& directory, const std::string& filename);
+
+// Case-insensitive directory directly under root. Follows a symlink.
+ResolvedPath FindNamedDir(const std::string& root, const std::string& name);
 
 FileBytes ReadFileBytes(const std::string& path);
 

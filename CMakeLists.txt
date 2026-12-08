@@ -344,4 +344,22 @@ add_test(NAME video_missing
 add_test(NAME video_name
   COMMAND bash ${CMAKE_SOURCE_DIR}/tests/video_name.sh $<TARGET_FILE:beatdown>
 )
+add_test(NAME video_movies
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/video_movies.sh $<TARGET_FILE:beatdown>
+)
+add_test(NAME script_movies
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/script_movies.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+)
+add_test(NAME pause_music
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/pause_music.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+)
+set_tests_properties(script_movies pause_music PROPERTIES
+  DEPENDS gen_fixtures
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
+)
+set_tests_properties(video_movies PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
 set_tests_properties(video_name PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")

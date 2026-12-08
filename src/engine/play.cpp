@@ -378,9 +378,36 @@ int Playfield::HitSlot(int world_x, int world_y) const {
 }
 
 void Playfield::Click(int world_x, int world_y, bool add) {
+  const int any = HitAny(world_x, world_y);
+  if (!add && any >= 0) {
+    const int type = actors_[static_cast<size_t>(any)].type;
+    // docs/rules/audio-video.md: entry 28 plays when a shop menu opens.
+    // Type 17 is the guessed chemist (mode 12). Types 10 and 15 are the
+    // guessed clerks; mode 20 plays on the second toggle.
+    if (type == 17) {
+      cursor_mode_ = 12;
+      shop_toggles_ = 0;
+      Cue(SfxId::ShopOpen, false, 0, 0);
+      return;
+    }
+    if (type == 10 || type == 15) {
+      if (cursor_mode_ != 20) {
+        cursor_mode_ = 20;
+        shop_toggles_ = 1;
+        return;
+      }
+      ++shop_toggles_;
+      if (shop_toggles_ % 2 == 0) {
+        Cue(SfxId::ShopOpen, false, 0, 0);
+      }
+      return;
+    }
+  }
   const int slot = HitSlot(world_x, world_y);
   if (slot < 0) {
     if (!add) {
+      cursor_mode_ = 0;
+      shop_toggles_ = 0;
       Deselect();
     }
     return;

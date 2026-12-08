@@ -3,3 +3,5 @@
 # data=/path/to/your/Beatdown
 # Ripped CD audio (wav, ogg, or flac). Missing tracks are not fatal.
 # music=/path/to/your/cd-tracks
+# Smacker movies live on the disc in VIDIWELL, not in the install folder.
+# movies=/path/to/your/disc/VIDIWELL

@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string_view>
+#include <unordered_set>
 
 namespace bd {
 namespace {
@@ -88,12 +89,14 @@ DataDirList ListDataDir(const std::string& path) {
     result.error = "data directory does not exist: " + path;
     return result;
   }
-  const auto options = std::filesystem::directory_options::skip_permission_denied;
+  const auto options = std::filesystem::directory_options::skip_permission_denied |
+                       std::filesystem::directory_options::follow_directory_symlink;
   std::filesystem::recursive_directory_iterator it(root, options, ec);
   if (ec) {
     result.error = "cannot list data directory: " + path;
     return result;
   }
+  std::unordered_set<std::string> seen_dirs;
   const std::filesystem::recursive_directory_iterator end;
   for (; it != end; it.increment(ec)) {
     if (ec) {
@@ -101,6 +104,13 @@ DataDirList ListDataDir(const std::string& path) {
       continue;
     }
     std::error_code file_ec;
+    if (it->is_directory(file_ec) && !file_ec) {
+      const std::filesystem::path canon = std::filesystem::weakly_canonical(it->path(), file_ec);
+      if (!file_ec && !seen_dirs.insert(canon.string()).second) {
+        it.disable_recursion_pending();
+      }
+      continue;
+    }
     if (!it->is_regular_file(file_ec) || file_ec) {
       continue;
     }
@@ -220,6 +230,21 @@ DataDirList ListMapFiles(const std::string& root) {
   std::sort(maps.files.begin(), maps.files.end(),
             [](const std::string& a, const std::string& b) { return AsciiLess(a, b); });
   return maps;
+}
+
+ResolvedPath FindNamedDir(const std::string& root, const std::string& name) {
+  ResolvedPath result;
+  if (root.empty() || name.empty()) {
+    result.error = "directory not found: " + name;
+    return result;
+  }
+  const std::filesystem::path child = FindChild(root, name, true);
+  if (child.empty()) {
+    result.error = "directory not found: " + name;
+    return result;
+  }
+  result.path = child.string();
+  return result;
 }
 
 ResolvedPath FindFileInDir(const std::string& directory, const std::string& filename) {
