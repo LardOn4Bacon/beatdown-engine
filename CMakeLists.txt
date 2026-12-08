@@ -49,6 +49,7 @@ add_library(beatdown_engine STATIC
   src/engine/mapview.cpp
   src/engine/units.cpp
   src/engine/play.cpp
+  src/engine/play_fight.cpp
   src/engine/script.cpp
   src/engine/app.cpp
 )
@@ -70,7 +71,7 @@ enable_testing()
 add_executable(gen_fixtures tests/gen_fixtures.cpp)
 target_include_directories(gen_fixtures PRIVATE ${CMAKE_SOURCE_DIR}/tests)
 
-add_executable(beatdown_tests tests/test_engine.cpp tests/test_formats.cpp tests/test_units.cpp tests/test_play.cpp)
+add_executable(beatdown_tests tests/test_engine.cpp tests/test_formats.cpp tests/test_units.cpp tests/test_play.cpp tests/test_fight.cpp)
 target_include_directories(beatdown_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
 target_link_libraries(beatdown_tests PRIVATE beatdown_engine)
 target_compile_definitions(beatdown_tests PRIVATE
@@ -200,6 +201,26 @@ add_test(NAME play_bench
     --bench 16
 )
 set_tests_properties(play_select play_path play_bench PROPERTIES
+  DEPENDS gen_fixtures
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+)
+foreach(kind kill molotov ai economy)
+  add_test(NAME fight_${kind}
+    COMMAND bash ${CMAKE_SOURCE_DIR}/tests/fight_run.sh
+      $<TARGET_FILE:beatdown>
+      ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+      ${kind}
+      ${CMAKE_CURRENT_BINARY_DIR}/fight-${kind}.png
+  )
+endforeach()
+add_test(NAME fight_bench
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/fight_run.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    bench
+    ${CMAKE_CURRENT_BINARY_DIR}/fight-bench.txt
+)
+set_tests_properties(fight_kill fight_molotov fight_ai fight_economy fight_bench PROPERTIES
   DEPENDS gen_fixtures
   ENVIRONMENT "SDL_VIDEODRIVER=dummy"
 )

@@ -151,7 +151,61 @@ struct UnitTimingRow {
   uint16_t walk_step_ms = 0;
   uint16_t run_step_ms = 0;
   uint16_t idle_pause_ms = 0;
+  // docs/rules/units.md section 2. The row is 26 bytes, not 13 uniform words:
+  // +0x0f attack class, +0x10 defense, +0x12 attack, +0x14 max hp, +0x18 cash cap.
+  uint8_t attack_class = 0;
+  uint8_t defense = 0;
+  uint16_t attack = 0;
+  uint16_t max_hp = 0;
+  uint16_t cash_cap = 0;
 };
+
+// Shipped type table. docs/rules/units.md section 3. Used when beatdown.exe is
+// absent so combat, cash and the walk-speed check still have the real numbers.
+// Animation periods in PlaceholderTiming stay provisional; these columns do not.
+struct ShippedType {
+  uint8_t attack_class;
+  uint16_t think_ms;
+  uint16_t walk_frame_ms;
+  uint16_t run_frame_ms;
+  uint16_t idle_frame_ms;
+  uint16_t walk_step_ms;
+  uint16_t run_step_ms;
+  uint16_t idle_pause_ms;
+  uint8_t defense;
+  uint16_t attack;
+  uint16_t max_hp;
+  uint16_t cash_cap;
+};
+
+inline constexpr ShippedType kShippedTypes[kUnitTimingRows] = {
+    {3, 60, 63, 62, 80, 290, 220, 20000, 5, 20, 120, 1500},
+    {1, 80, 62, 62, 90, 360, 300, 20000, 7, 14, 80, 3000},
+    {7, 60, 72, 72, 80, 360, 300, 20000, 9, 28, 180, 1500},
+    {5, 120, 62, 62, 80, 320, 260, 1, 0, 60, 80, 600},
+    {2, 90, 57, 62, 80, 270, 150, 20000, 2, 15, 80, 300},
+    {4, 90, 62, 62, 80, 360, 300, 20000, 3, 38, 70, 300},
+    {6, 50, 64, 62, 90, 290, 210, 10000, 6, 2, 80, 300},
+    {7, 80, 62, 62, 80, 360, 300, 20000, 8, 14, 100, 600},
+    {7, 90, 62, 62, 80, 360, 280, 20000, 8, 20, 110, 600},
+    {1, 90, 62, 62, 80, 310, 250, 20000, 6, 20, 130, 300},
+    {0, 90, 62, 62, 80, 600, 600, 20000, 0, 0, 280, 0},
+    {1, 90, 64, 58, 80, 620, 270, 20000, 1, 12, 60, 100},
+    {7, 90, 62, 62, 80, 560, 280, 20000, 2, 8, 50, 160},
+    {7, 90, 62, 62, 80, 560, 280, 20000, 1, 12, 52, 100},
+    {0, 90, 68, 59, 80, 580, 260, 12000, 0, 4, 60, 1000},
+    {0, 90, 62, 62, 80, 360, 300, 20000, 2, 12, 32000, 3200},
+    {2, 90, 62, 60, 80, 440, 260, 12000, 8, 16, 350, 600},
+    {7, 80, 62, 62, 80, 660, 600, 20000, 10, 16, 32000, 600},
+};
+
+// docs/rules/units.md: walk_step_ms is ms per cell, diagonals included.
+inline double CellsPerSecond(int step_ms) {
+  if (step_ms <= 0) {
+    return 0;
+  }
+  return 1000.0 / static_cast<double>(step_ms);
+}
 
 struct UnitTiming {
   bool from_exe = false;
@@ -209,6 +263,10 @@ struct UnitPose {
   bool selected = false;
   // When set, the frame is the live clock (idle pause included), not AnimFrame.
   bool live_frame = false;
+  int hp = 0;
+  int max_hp = 0;
+  bool splash = false;
+  int splash_frame = 0;
 };
 
 // owner 0-3, type 0-9 -> bank owner*10 + type.
@@ -235,6 +293,7 @@ ActionChoice ChooseAction(int state, bool running, bool bank_has_run);
 DemoPose DemoPoseAt(const UnitTimingRow& row, int64_t now, int base_dir);
 
 UnitTiming PlaceholderTiming();
+UnitTiming ShippedTiming();
 Result<UnitTiming> ParseUnitTiming(const uint8_t* exe, size_t size);
 
 struct UnitLoad {
@@ -288,6 +347,8 @@ class UnitLayer {
     bool selected = false;
     int hp = 0;
     int max_hp = 0;
+    bool splash = false;
+    int splash_frame = 0;
     int effect_kind = 0;
     int effect_frame = 0;
     int bank = 0;

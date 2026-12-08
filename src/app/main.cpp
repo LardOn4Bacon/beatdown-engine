@@ -16,6 +16,7 @@ void PrintUsage() {
       << "                [--map PATH] [--camera X,Y] [--overview FILE] [--overview-scale N]\n"
       << "                [--bench N] [--units on|off] [--demo] [--anim-time MS]\n"
       << "                [--anim-test FILE] [--anim-bank N] [--script FILE]\n"
+      << "                [--sim-ticks N] [--debug-log N]\n"
       << "\n"
       << "Point --data at a folder of Beatdown files you legally own. The folder may be\n"
       << "the game root or Program_Executable_Files. --viewer browses palettes and sprites.\n"
@@ -27,7 +28,9 @@ void PrintUsage() {
       << "          --map PATH --units on --headless --overview OUT --overview-scale N\n"
       << "          --map PATH --units on --headless --bench N\n"
       << "          --data DIR --anim-test OUT --anim-bank N --anim-time MS\n"
-      << "          --map PATH --units on --headless --script FILE --screenshot OUT\n";
+      << "          --map PATH --units on --headless --script FILE --screenshot OUT\n"
+      << "          --map PATH --units on --headless --sim-ticks N --screenshot OUT\n"
+      << "          --map PATH --headless --debug-log N --sim-ticks N\n";
 }
 
 bool ParseCamera(const std::string& text, int& x, int& y) {
@@ -187,6 +190,25 @@ int main(int argc, char** argv) {
       options.bindings_path = need("--bindings");
     } else if (arg == "--script") {
       options.script = need("--script");
+    } else if (arg == "--sim-ticks") {
+      const std::string value = need("--sim-ticks");
+      char* end = nullptr;
+      const long parsed = std::strtol(value.c_str(), &end, 10);
+      if (end == value.c_str() || *end != '\0' || parsed < 1) {
+        bd::Log("--sim-ticks needs a positive integer");
+        return 2;
+      }
+      options.sim_ticks = static_cast<int>(parsed);
+      options.sim_set = true;
+    } else if (arg == "--debug-log") {
+      const std::string value = need("--debug-log");
+      char* end = nullptr;
+      const long parsed = std::strtol(value.c_str(), &end, 10);
+      if (end == value.c_str() || *end != '\0' || parsed < 1) {
+        bd::Log("--debug-log needs a positive integer");
+        return 2;
+      }
+      options.debug_every = static_cast<int>(parsed);
     } else {
       bd::Log("unknown argument: " + arg);
       PrintUsage();
@@ -206,9 +228,10 @@ int main(int argc, char** argv) {
     PrintUsage();
     return 2;
   }
-  if ((options.camera_set || !options.overview.empty() || options.bench_set || options.overview_scale > 0) &&
+  if ((options.camera_set || !options.overview.empty() || options.bench_set || options.overview_scale > 0 ||
+       options.sim_set || options.debug_every > 0) &&
       options.map.empty()) {
-    bd::Log("--camera, --overview, --overview-scale, and --bench require --map");
+    bd::Log("--camera, --overview, --overview-scale, --bench, --sim-ticks, and --debug-log require --map");
     PrintUsage();
     return 2;
   }

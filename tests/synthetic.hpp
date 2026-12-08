@@ -273,6 +273,15 @@ struct SynthUnit {
   uint8_t effect_kind = 0;
   uint8_t effect_frame = 0;
   uint8_t overlay_gate = 0;
+  uint8_t order = 0;
+  uint8_t behavior = 0;
+  uint8_t ammo = 0;
+  uint16_t cash = 0;
+  uint16_t cash_cap = 0;
+  uint8_t wp_count = 0;
+  uint8_t wp_mode = 0;
+  uint32_t waypoints[10]{};
+  uint16_t waits[10]{};
 };
 
 struct SynthMap {
@@ -357,11 +366,23 @@ inline std::vector<uint8_t> MakeMap(const SynthMap& map) {
     PokeU16(out, at, static_cast<uint16_t>(unit.slot));
     PokeU16(out, at + 0x02, unit.x);
     PokeU16(out, at + 0x04, unit.y);
+    out[at + 0x21] = unit.order;
     out[at + 0x22] = unit.state;
     out[at + 0x24] = unit.owner;
+    out[at + 0x26] = unit.behavior;
+    out[at + 0x2c] = unit.ammo;
     out[at + 0x2d] = unit.running;
+    PokeU16(out, at + 0x30, unit.cash);
+    PokeU16(out, at + 0x32, unit.cash_cap);
     PokeU16(out, at + 0x36, static_cast<uint16_t>(unit.hp));
     PokeU16(out, at + 0x38, static_cast<uint16_t>(unit.max_hp));
+    out[at + 0x41] = 1;
+    for (int w = 0; w < 10; ++w) {
+      PokeU32(out, at + 0x44 + static_cast<size_t>(w) * 4, unit.waypoints[w]);
+      PokeU16(out, at + 0x6c + static_cast<size_t>(w) * 2, unit.waits[w]);
+    }
+    out[at + 0x80] = unit.wp_count;
+    out[at + 0x81] = unit.wp_mode;
     out[at + 0x8c] = unit.type;
     out[at + 0x8d] = unit.facing;
     out[at + 0x8f] = unit.frame;
@@ -516,7 +537,9 @@ inline std::string WriteUnitDemo(const std::filesystem::path& root) {
   }
   const auto marker = MarkerFrame(84, 90, {Mark{42, 70, 1}});
   const auto bank = MakeBank({{0, marker}});
-  if (const std::string err = WriteBytes(root / "res" / "alforno.23", MakeContainer({bank})); !err.empty()) {
+  // Banks 0-41 cover gang types 0-9 and neutral types 10-17. Synthetic pixels only.
+  std::vector<std::vector<uint8_t>> banks(42, bank);
+  if (const std::string err = WriteBytes(root / "res" / "alforno.23", MakeContainer(banks)); !err.empty()) {
     return err;
   }
   const auto blood_px = MarkerFrame(84, 90, {Mark{0, 0, 2}});
@@ -677,6 +700,116 @@ inline std::string WritePlayMap(const std::filesystem::path& root) {
        << "32 button x down\n"
        << "48 button x up\n";
   if (const std::string err = WriteText(root / "path.txt", path.str()); !err.empty()) {
+    return err;
+  }
+  return {};
+}
+
+inline void BoxCenter(int cell_x, int cell_y, int& x, int& y) {
+  const int left = (cell_x - cell_y) * 32 - 9;
+  const int top = (cell_x + cell_y) * 24 - 96 + 39;
+  x = left + 42;
+  y = top + 40;
+}
+
+inline std::string WriteFightFixtures(const std::filesystem::path& root) {
+  std::error_code ec;
+  std::filesystem::create_directories(root / "maps", ec);
+  if (ec) {
+    return "cannot create fight map directory";
+  }
+  auto open_map = [](const std::string& title) {
+    SynthMap map;
+    map.w = kPlayW;
+    map.h = kPlayH;
+    map.play.assign(static_cast<size_t>(kPlayW * kPlayH), 0);
+    map.tileset = "day.til";
+    map.title = title;
+    map.briefing = "FIGHT";
+    return map;
+  };
+  auto put = [](SynthUnit& unit, int slot, int cell_x, int cell_y, int owner, int type, int hp, int max_hp) {
+    unit.slot = slot;
+    unit.x = static_cast<uint16_t>(cell_x * 33);
+    unit.y = static_cast<uint16_t>(cell_y * 33);
+    unit.owner = static_cast<uint8_t>(owner);
+    unit.type = static_cast<uint8_t>(type);
+    unit.hp = static_cast<int16_t>(hp);
+    unit.max_hp = static_cast<int16_t>(max_hp);
+  };
+  int ax = 0;
+  int ay = 0;
+  BoxCenter(kPlayUnitX, kPlayUnitY, ax, ay);
+  const int camera_x = ax - 200;
+  const int camera_y = ay - 200;
+  const std::string camera = std::to_string(camera_x) + "," + std::to_string(camera_y) + "\n";
+
+  SynthMap kill = open_map("KILL");
+  SynthUnit queen;
+  put(queen, 0, kPlayUnitX, kPlayUnitY, 0, 2, 180, 180);
+  SynthUnit thug;
+  put(thug, 32, kPlayUnitX + 1, kPlayUnitY, 1, 7, 10, 100);
+  kill.units = {queen, thug};
+  if (const std::string err = WriteBytes(root / "maps" / "kill.map", MakeMap(kill)); !err.empty()) {
+    return err;
+  }
+  int ex = 0;
+  int ey = 0;
+  BoxCenter(kPlayUnitX + 1, kPlayUnitY, ex, ey);
+  const int enemy_x = ex - camera_x;
+  const int enemy_y = ey - camera_y;
+  std::ostringstream kill_script;
+  kill_script << "0 cursor 200 200\n0 button a down\n32 button a up\n48 cursor " << enemy_x << " " << enemy_y
+              << "\n48 button x down\n64 button x up\n";
+  if (const std::string err = WriteText(root / "kill.txt", kill_script.str()); !err.empty()) {
+    return err;
+  }
+
+  SynthMap bomb = open_map("BOMB");
+  SynthUnit ill;
+  put(ill, 0, kPlayUnitX, kPlayUnitY, 0, 3, 80, 80);
+  SynthUnit victim;
+  put(victim, 132, kPlayUnitX + 3, kPlayUnitY, 4, 11, 40, 60);
+  victim.order = 11;
+  bomb.units = {ill, victim};
+  if (const std::string err = WriteBytes(root / "maps" / "molotov.map", MakeMap(bomb)); !err.empty()) {
+    return err;
+  }
+  BoxCenter(kPlayUnitX + 3, kPlayUnitY, ex, ey);
+  std::ostringstream bomb_script;
+  bomb_script << "0 cursor 200 200\n0 button a down\n32 button a up\n48 cursor " << (ex - camera_x) << " "
+              << (ey - camera_y) << "\n48 button x down\n64 button x up\n";
+  if (const std::string err = WriteText(root / "molotov.txt", bomb_script.str()); !err.empty()) {
+    return err;
+  }
+
+  SynthMap ai = open_map("AI");
+  SynthUnit player;
+  put(player, 0, kPlayUnitX, kPlayUnitY, 0, 9, 130, 130);
+  player.ammo = 20;
+  SynthUnit rival;
+  put(rival, 32, kPlayUnitX + 2, kPlayUnitY, 1, 9, 130, 130);
+  ai.units = {player, rival};
+  if (const std::string err = WriteBytes(root / "maps" / "ai.map", MakeMap(ai)); !err.empty()) {
+    return err;
+  }
+  if (const std::string err = WriteText(root / "ai.txt", "0 cursor 200 200\n16 cursor 200 200\n"); !err.empty()) {
+    return err;
+  }
+
+  SynthMap economy = open_map("CASH");
+  SynthUnit ped;
+  put(ped, 128, kPlayUnitX, kPlayUnitY, 4, 11, 60, 60);
+  ped.cash = 10;
+  ped.cash_cap = 100;
+  economy.units = {ped};
+  if (const std::string err = WriteBytes(root / "maps" / "economy.map", MakeMap(economy)); !err.empty()) {
+    return err;
+  }
+  if (const std::string err = WriteText(root / "economy.txt", "0 cursor 200 200\n"); !err.empty()) {
+    return err;
+  }
+  if (const std::string err = WriteText(root / "fight-camera.txt", camera); !err.empty()) {
     return err;
   }
   return {};

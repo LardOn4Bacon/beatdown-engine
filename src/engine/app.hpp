@@ -18,6 +18,9 @@ struct Options {
   std::string anim_test;
   std::string script;
   bool headless = false;
+  bool sim_set = false;
+  int sim_ticks = 0;
+  int debug_every = 0;
   bool windowed = false;
   bool viewer = false;
   bool frame_set = false;

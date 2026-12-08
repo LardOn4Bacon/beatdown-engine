@@ -332,9 +332,32 @@ DemoPose DemoPoseAt(const UnitTimingRow& row, int64_t now, int base_dir) {
   return pose;
 }
 
+UnitTiming ShippedTiming() {
+  UnitTiming timing;
+  for (int i = 0; i < kUnitTimingRows; ++i) {
+    const ShippedType& src = kShippedTypes[i];
+    UnitTimingRow& row = timing.rows[static_cast<size_t>(i)];
+    row.think_ms = src.think_ms;
+    row.walk_frame_ms = src.walk_frame_ms;
+    row.run_frame_ms = src.run_frame_ms;
+    row.idle_frame_ms = src.idle_frame_ms;
+    row.walk_step_ms = src.walk_step_ms;
+    row.run_step_ms = src.run_step_ms;
+    row.idle_pause_ms = src.idle_pause_ms;
+    row.attack_class = src.attack_class;
+    row.defense = src.defense;
+    row.attack = src.attack;
+    row.max_hp = src.max_hp;
+    row.cash_cap = src.cash_cap;
+  }
+  return timing;
+}
+
 UnitTiming PlaceholderTiming() {
   UnitTiming timing;
-  for (UnitTimingRow& row : timing.rows) {
+  const UnitTiming shipped = ShippedTiming();
+  for (int i = 0; i < kUnitTimingRows; ++i) {
+    UnitTimingRow& row = timing.rows[static_cast<size_t>(i)];
     row.think_ms = kPlaceholderThinkMs;
     row.walk_frame_ms = kPlaceholderWalkFrameMs;
     row.run_frame_ms = kPlaceholderRunFrameMs;
@@ -342,6 +365,13 @@ UnitTiming PlaceholderTiming() {
     row.walk_step_ms = kPlaceholderWalkStepMs;
     row.run_step_ms = kPlaceholderRunStepMs;
     row.idle_pause_ms = kPlaceholderIdlePauseMs;
+    // Combat columns are the shipped table. The animation periods above are not.
+    const UnitTimingRow& real = shipped.rows[static_cast<size_t>(i)];
+    row.attack_class = real.attack_class;
+    row.defense = real.defense;
+    row.attack = real.attack;
+    row.max_hp = real.max_hp;
+    row.cash_cap = real.cash_cap;
   }
   return timing;
 }
@@ -380,6 +410,12 @@ Result<UnitTiming> ParseUnitTiming(const uint8_t* exe, size_t size) {
     out.walk_step_ms = words[kTimingWordWalkStep];
     out.run_step_ms = words[kTimingWordRunStep];
     out.idle_pause_ms = words[kTimingWordIdlePause];
+    // +0x0e is unused. +0x0f is the attack class (high byte of word 7).
+    out.attack_class = static_cast<uint8_t>(words[7] >> 8);
+    out.defense = static_cast<uint8_t>(words[8] & 0xff);
+    out.attack = words[9];
+    out.max_hp = words[10];
+    out.cash_cap = words[12];
   }
   return Result<UnitTiming>::Success(std::move(timing));
 }
@@ -561,6 +597,10 @@ void UnitLayer::ApplyPoses(const std::vector<UnitPose>& poses, const Tileset& ti
     view.state = pose.state;
     view.running = pose.running;
     view.selected = pose.selected;
+    view.hp = pose.hp;
+    view.max_hp = pose.max_hp;
+    view.splash = pose.splash;
+    view.splash_frame = pose.splash_frame;
   }
 }
 
@@ -617,10 +657,31 @@ std::string UnitLayer::PaintCell(uint8_t* pixels, int dest_w, int dest_h, int or
       pool_frame = pose.overlay_frame;
       blood_index = pose.overlay_frame;
       molotov_index = pose.dir * kBankFrames + pose.overlay_frame;
-    } else if (view.live_frame && view.state < 0x16) {
+    } else if (view.state >= 0xFE) {
+      continue;
+    } else if (view.live_frame) {
       frame = view.frame;
-      if (frame < 0 || frame >= kBankFrames) {
+      if (view.state == 0x17 || view.state == 0x18) {
+        pool_frame = view.state == 0x18 ? (kBankFrames - 1) : view.frame;
+        if (pool_frame < 0) {
+          pool_frame = 0;
+        }
+        if (pool_frame >= kBankFrames) {
+          pool_frame = kBankFrames - 1;
+        }
+        frame = kBankFrames - 1;
+      } else if (frame < 0 || frame >= kBankFrames) {
         frame = 0;
+      }
+      if (view.splash && !blood_.empty()) {
+        blood = true;
+        blood_index = view.splash_frame;
+        if (blood_index < 0) {
+          blood_index = 0;
+        }
+        if (blood_index >= static_cast<int>(blood_.size())) {
+          blood_index = static_cast<int>(blood_.size()) - 1;
+        }
       }
     } else if (view.state == 0x18) {
       // Fading holds the last blood pool and the last dying frame.

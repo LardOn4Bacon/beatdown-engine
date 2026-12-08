@@ -204,6 +204,7 @@ void TestDataDir() {
 int TestFormats();
 int TestUnits();
 int TestPlay();
+int TestFight();
 
 int main() {
   TestScale();
@@ -216,6 +217,7 @@ int main() {
   g_failed += TestFormats();
   g_failed += TestUnits();
   g_failed += TestPlay();
+  g_failed += TestFight();
   if (g_failed != 0) {
     std::cerr << g_failed << " check(s) failed\n";
     return 1;

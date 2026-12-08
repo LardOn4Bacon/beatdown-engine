@@ -70,6 +70,9 @@ class MapRenderer {
 
   // docs/formats/map.md: scroll origin x = H*32, y = -(H*24), as the view's top-left.
   MapCamera SpecCamera() const;
+  // No --camera: frame the player's unit the way PlayCycle does, then clamp.
+  // The raw scroll origin (H*32, -H*24) clamps into empty margin on a real map.
+  MapCamera DefaultCamera(int view_w, int view_h) const;
   MapCamera Clamp(MapCamera camera, int view_w, int view_h) const;
   HoverCell Hit(int world_x, int world_y, int64_t time_ms) const;
 
@@ -136,6 +139,11 @@ struct MapSession {
   int PlayCycle(int dir, int view_w, int view_h);
   void PlayGroup(int which, bool assign);
   void PlayTick(int64_t dt_ms);
+  FightBenchStats CombatBench(int ticks);
+  int PlayUnitAt(int world_x, int world_y) const { return play_.HitAny(world_x, world_y); }
+  bool PlayAttack(int slot) { return play_.Attack(slot); }
+  void LogPlay() const { play_.LogState(); }
+  void SetDebugEvery(int ticks) { play_.SetDebugEvery(ticks); }
   int SelectedCount() const { return play_.selected_count(); }
   const Playfield& play() const { return play_; }
 
