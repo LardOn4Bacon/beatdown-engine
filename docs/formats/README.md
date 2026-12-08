@@ -13,3 +13,4 @@ No game data, extracted assets, or decompiled code belong in this repo. Tests us
 - [lut.md](lut.md) — `gamelt.lut` / `gametr.lut`
 - [cfg.md](cfg.md) — `res/beatdown.cfg` game config
 - [cpg.md](cpg.md) — campaign file and mission order
+- [../rules/audio-video.md](../rules/audio-video.md) — which `BEATDOWN.DAT` sounds play when, CD music tracks, and the Smacker movies
