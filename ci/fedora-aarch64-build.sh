@@ -113,11 +113,12 @@ mkdir -p "$stage"
 cp build/beatdown "$stage/beatdown"
 cp config/bindings.cfg "$stage/bindings.cfg"
 cp launch-beatdown.sh "$stage/launch-beatdown.sh"
+cp packaging/setup-from-disc.sh "$stage/setup-from-disc.sh"
 cp packaging/beatdown.desktop "$stage/beatdown.desktop"
 desktop-file-validate packaging/beatdown.desktop "$stage/beatdown.desktop"
 cp beatdown.conf.example "$stage/beatdown.conf.example"
 cp docs/DEVICE.md "$stage/DEVICE.md"
-chmod +x "$stage/beatdown" "$stage/launch-beatdown.sh"
+chmod +x "$stage/beatdown" "$stage/launch-beatdown.sh" "$stage/setup-from-disc.sh"
 file "$stage/beatdown" | grep -q 'ARM aarch64'
 
 is_system_lib() {
@@ -238,6 +239,7 @@ Clean-room build. This archive contains no game data.
 Launch with ./launch-beatdown.sh from this directory.
 libSDL2-2.0.so.0 is a real file next to the binary (rpath $ORIGIN).
 Mesa libGL / libEGL are not bundled; the device driver is used.
+setup-from-disc.sh reads a BIN/CUE into data/, music/ and movies/ and writes beatdown.conf.
 Point --data, BEATDOWN_DATA, or beatdown.conf at Beatdown files you legally own.
 music= in that file, or --music, is a folder of ripped wav, ogg, or flac tracks.
 beatdown.desktop and launch-beatdown.sh stay together for KDE and for Steam.
