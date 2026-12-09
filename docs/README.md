@@ -26,7 +26,7 @@ The GitHub Actions job runs that script in a `fedora:44` container on `ubuntu-24
 
 ## Launching on the device
 
-Extract the aarch64 tarball into its own directory. Copy `beatdown.conf.example` to `beatdown.conf` and set `data=` to the folder of Beatdown files you legally own, or export `BEATDOWN_DATA`. Then:
+Extract the aarch64 tarball into its own directory. Copy `beatdown.conf.example` to `beatdown.conf` and set `data=` to the folder of Beatdown files you legally own, or export `BEATDOWN_DATA`. The archive also includes `setup-from-disc.sh`, which reads a BIN/CUE and writes those paths for you. The Armada section below has the package list and the command. Then:
 
 ```bash
 ./launch-beatdown.sh
@@ -121,10 +121,25 @@ Options (from the main menu) is controller-driven: music volume, SFX volume, ski
 
 ### Armada OS / Gamescope
 
-The Fedora aarch64 archive contains `launch-beatdown.sh` and `beatdown.desktop` next to the binary.
+The Fedora aarch64 archive and the x86_64 archive both contain `launch-beatdown.sh`, `setup-from-disc.sh`, and `beatdown.desktop` next to the binary.
 
-1. Extract the archive into its own directory.
-2. Copy `beatdown.conf.example` to `beatdown.conf`. Set `data=` to the Beatdown folder you legally own, `music=` to a folder of ripped CD tracks if you have one, and `movies=` to the disc `VIDIWELL` folder. The same keys in the XDG settings file are used when `beatdown.conf` does not set them.
-3. Desktop Mode: copy `beatdown.desktop` to `~/.local/share/applications/`, or keep it beside the script and launch that copy. `%k` is the desktop file's own directory, so the script has to stay next to it.
-4. Steam, Games, Add a Non-Steam Game. Choose `launch-beatdown.sh`. In Game Mode, Gamescope provides Wayland. The script asks SDL for Wayland first.
-5. On device, measure a mission with `./launch-beatdown.sh --map maps/m1.map --bench 300` and read `frame bench` for average and p95 frame time. The FPS line in the corner is the same clock; turn it off in Options.
+Bring your own files from a BIN/CUE of a Beatdown disc you legally own. The script only reads the image. From the extracted bundle:
+
+```bash
+sudo dnf install bchunk unshield 7zip flac
+./setup-from-disc.sh /path/to/BEATDOWN.cue
+```
+
+`flac` is optional. Without a flac encoder the CD audio stays wav, about twice the size. `7zip` reads the data track. `genisoimage` works in its place (`isoinfo` is the reader). `bsdtar` lists this disc as empty because the Joliet table is malformed, so it cannot be the only ISO tool. On an immutable image, install the same packages with `rpm-ostree install`, or run the script from a toolbox that has them.
+
+Files land in `${XDG_DATA_HOME:-~/.local/share}/beatdown/game`: `data/` from the InstallShield "Program Executable Files" group in `DATA1.CAB`, `music/` as `trackNN.flac` (or `.wav`) for audio tracks 2-15, and `movies/` from `VIDIWELL/*.SMK`. A second argument replaces that directory. The split image is written there too, so leave about 1 GB free for the temp files and the install. The script writes `beatdown.conf` next to `launch-beatdown.sh` and installs a desktop launcher. Re-running skips a step that already finished for this image.
+
+Then add `launch-beatdown.sh` to Steam as a non-Steam game:
+
+1. Desktop Mode: Steam, Games, Add a Non-Steam Game to My Library. Show all files and choose `launch-beatdown.sh`. In Properties, set START IN to the bundle directory and the name to Beatdown.
+2. Game Mode: Gamescope provides Wayland. The script asks SDL for Wayland first. Leave the launch options empty when `beatdown.conf` is next to the script.
+3. The shipped `beatdown.desktop` stays next to `launch-beatdown.sh` (`%k` is that file's own directory). The setup script's launcher is the same entry with the bundle path filled in, under `~/.local/share/applications/`.
+
+To point at files you already have, skip the disc script. Copy `beatdown.conf.example` to `beatdown.conf` and set `data=`, `music=`, and `movies=` yourself. The same keys in the XDG settings file are used when `beatdown.conf` does not set them.
+
+On device, measure a mission with `./launch-beatdown.sh --map maps/m1.map --bench 300` and read `frame bench` for average and p95 frame time. The FPS line in the corner is the same clock; turn it off in Options.
