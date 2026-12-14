@@ -22,7 +22,27 @@ std::string Trim(std::string text) {
 
 bool KnownKey(const std::string& key) {
   return key == "music_volume" || key == "sfx_volume" || key == "skip_intro" || key == "scale_mode" ||
-         key == "show_fps";
+         key == "show_fps" || key == "skirmish_difficulty";
+}
+
+int ParseDifficulty(const std::string& text) {
+  if (text == "easy" || text == "EASY" || text == "0") {
+    return 0;
+  }
+  if (text == "hard" || text == "HARD" || text == "2") {
+    return 2;
+  }
+  return 1;
+}
+
+const char* DifficultyName(int difficulty) {
+  if (difficulty <= 0) {
+    return "easy";
+  }
+  if (difficulty >= 2) {
+    return "hard";
+  }
+  return "normal";
 }
 
 int ClampPercent(int value) {
@@ -78,6 +98,9 @@ void ApplyKey(Settings& settings, const std::string& key, const std::string& val
   } else if (key == "show_fps") {
     settings.show_fps = !(value == "0" || value == "false" || value == "off");
     settings.show_fps_set = true;
+  } else if (key == "skirmish_difficulty") {
+    settings.skirmish_difficulty = ParseDifficulty(value);
+    settings.skirmish_difficulty_set = true;
   }
 }
 
@@ -205,6 +228,7 @@ bool SaveSettings(const Settings& settings, std::string* error) {
   replace("skip_intro", settings.skip_intro ? "1" : "0");
   replace("scale_mode", ScaleName(settings.scale_mode));
   replace("show_fps", settings.show_fps ? "1" : "0");
+  replace("skirmish_difficulty", DifficultyName(settings.skirmish_difficulty));
   std::ofstream out(path, std::ios::trunc);
   if (!out) {
     if (error) {

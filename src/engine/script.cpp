@@ -56,7 +56,10 @@ std::optional<int> ButtonCode(std::string_view name) {
   if (name == "x") return SDL_CONTROLLER_BUTTON_X;
   if (name == "y") return SDL_CONTROLLER_BUTTON_Y;
   if (name == "back" || name == "select") return SDL_CONTROLLER_BUTTON_BACK;
+  if (name == "guide") return SDL_CONTROLLER_BUTTON_GUIDE;
   if (name == "start") return SDL_CONTROLLER_BUTTON_START;
+  if (name == "leftstick") return SDL_CONTROLLER_BUTTON_LEFTSTICK;
+  if (name == "rightstick") return SDL_CONTROLLER_BUTTON_RIGHTSTICK;
   if (name == "leftshoulder") return SDL_CONTROLLER_BUTTON_LEFTSHOULDER;
   if (name == "rightshoulder") return SDL_CONTROLLER_BUTTON_RIGHTSHOULDER;
   if (name == "dpup") return SDL_CONTROLLER_BUTTON_DPAD_UP;
@@ -67,6 +70,8 @@ std::optional<int> ButtonCode(std::string_view name) {
   if (name == "paddle2") return SDL_CONTROLLER_BUTTON_PADDLE2;
   if (name == "paddle3") return SDL_CONTROLLER_BUTTON_PADDLE3;
   if (name == "paddle4") return SDL_CONTROLLER_BUTTON_PADDLE4;
+  if (name == "misc1") return SDL_CONTROLLER_BUTTON_MISC1;
+  if (name == "touchpad") return SDL_CONTROLLER_BUTTON_TOUCHPAD;
   return std::nullopt;
 }
 

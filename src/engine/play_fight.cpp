@@ -1275,6 +1275,11 @@ void Playfield::GangAI(int slot) {
     }
   }
   int pick = found >= 0 ? found : mate;
+  // Focus-fire: the scan found nobody, so this member would take a mate's target.
+  // Hard always does, and does not roll. Softer difficulties often keep their own target.
+  if (found < 0 && mate >= 0 && VarianceUnit(slot) && !variance_.TakeAssist(slot, actor.owner)) {
+    pick = -1;
+  }
   // Non-original re-pick among the same valid targets the scan just accepted.
   // The first slot stays the choice unless this gang's variance says otherwise.
   if (VarianceUnit(slot) && found >= 0) {
@@ -1299,7 +1304,22 @@ void Playfield::GangAI(int slot) {
     }
     if (valid_count > 1 && variance_.RepickNow(slot, actor.owner)) {
       const int index = variance_.Choose(valid_count, actor.owner);
-      const int alt = valid[static_cast<size_t>(index)];
+      int alt = valid[static_cast<size_t>(index)];
+      // Hard keeps Choose. Softer difficulties do not switch onto the lowest-hp unit.
+      if (variance_.AvoidWeakest() && alt != found) {
+        int weak = -1;
+        int weak_hp = 0;
+        for (int v = 0; v < valid_count; ++v) {
+          const int hp = actors_[static_cast<size_t>(valid[static_cast<size_t>(v)])].hp;
+          if (weak < 0 || hp < weak_hp) {
+            weak = valid[static_cast<size_t>(v)];
+            weak_hp = hp;
+          }
+        }
+        if (alt == weak) {
+          alt = found;
+        }
+      }
       if (alt != found) {
         variance_.NoteRepick(slot, actor.owner, found, alt);
         found = alt;
@@ -1403,9 +1423,19 @@ void Playfield::SeekEnemy(int slot) {
   if (foe_count == 0 || nearest < 0) {
     return;
   }
-  const bool enemy_close = WithinPx(actor, actors_[static_cast<size_t>(nearest)], kSeekClosePx);
+  const bool enemy_close = WithinPx(actor, actors_[static_cast<size_t>(nearest)], variance_.AggroPx());
   const Gang& block = gangs_[static_cast<size_t>(gang)];
   const bool dropped = block.alive < block.ever;
+  int max_enemy = 0;
+  for (int other = 0; other < kSkirmishGangs; ++other) {
+    if (other == gang) {
+      continue;
+    }
+    const int count = gangs_[static_cast<size_t>(other)].alive;
+    if (count > max_enemy) {
+      max_enemy = count;
+    }
+  }
   if (!variance_.SeekDue(slot, now_, enemy_close, dropped)) {
     return;
   }
@@ -1417,15 +1447,26 @@ void Playfield::SeekEnemy(int slot) {
   });
 
   int mates = 0;
+  int alive_n = 0;
+  int alive_index = 0;
   const int begin = gang * kSkirmishGangSlots;
   for (int i = begin; i < begin + kSkirmishGangSlots && i < 128; ++i) {
-    if (i == slot) {
+    const Actor& mate = actors_[static_cast<size_t>(i)];
+    if (!Alive(mate) || mate.owner != gang) {
       continue;
     }
-    const Actor& mate = actors_[static_cast<size_t>(i)];
-    if (Alive(mate) && mate.owner == gang) {
+    if (i < slot) {
+      ++alive_index;
+    }
+    ++alive_n;
+    if (i != slot) {
       ++mates;
     }
+  }
+  // Keep part of a softer gang at home. Hard commits everyone and does not note.
+  if (!variance_.Committed(alive_index, alive_n, now_) && near_start && !enemy_close) {
+    variance_.HoldHome(slot, gang, now_);
+    return;
   }
 
   auto centroid = [&](int which, int& cx, int& cy) {
@@ -1463,8 +1504,8 @@ void Playfield::SeekEnemy(int slot) {
     }
   };
 
-  const SkirmishAiVariance::SeekPlan plan =
-      variance_.PlanSeek(slot, gang, now_, near_start, enemy_close, dropped, foe_count, mates >= 1);
+  const SkirmishAiVariance::SeekPlan plan = variance_.PlanSeek(slot, gang, now_, near_start, enemy_close, dropped,
+                                                               foe_count, mates >= 1, block.alive, max_enemy);
   if (plan.act == SkirmishAiVariance::SeekPlan::Act::Wait) {
     return;
   }

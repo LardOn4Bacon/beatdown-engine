@@ -19,7 +19,8 @@ void PrintUsage() {
       << "                [--sim-ticks N] [--debug-log N]\n"
       << "                [--mission NAME] [--menu-script FILE]\n"
       << "                [--skirmish-opponents N] [--skirmish-predict steady|mixed|wild]\n"
-      << "                [--seed N] [--ai-player]\n"
+      << "                [--skirmish-difficulty easy|normal|hard] [--seed N] [--ai-player]\n"
+      << "                [--debug]\n"
       << "                [--music DIR] [--movies DIR] [--audio-test FILE] [--video-test NAME]\n"
       << "\n"
       << "Point --data at a folder of Beatdown files you legally own. The folder may be\n"
@@ -38,9 +39,10 @@ void PrintUsage() {
       << "          --map PATH --headless --debug-log N --sim-ticks N\n"
       << "          --data DIR --mission NAME --headless --sim-ticks N\n"
       << "          --data DIR --mission maps/mpX.map --skirmish-opponents N --seed S --headless --sim-ticks T\n"
+      << "          --data DIR --mission maps/mpX.map --skirmish-difficulty easy|normal|hard --seed S --headless --sim-ticks T\n"
       << "          --data DIR --mission maps/mpX.map --ai-player --seed S --headless --sim-ticks T\n"
       << "          --data DIR --menu-script FILE --headless\n"
-      << "          --data DIR --menu-script FILE --seed S --skirmish-opponents N --headless --sim-ticks T\n"
+      << "          --data DIR --menu-script FILE --seed S --skirmish-opponents N --skirmish-difficulty hard --headless --sim-ticks T\n"
       << "          --audio-test OUT.wav\n"
       << "          --video-test NAME --frames N --screenshot OUT.png\n";
 }
@@ -253,6 +255,21 @@ int main(int argc, char** argv) {
         return 2;
       }
       options.skirmish_predict_set = true;
+    } else if (arg == "--skirmish-difficulty") {
+      const std::string value = need("--skirmish-difficulty");
+      if (value == "easy" || value == "EASY") {
+        options.skirmish_difficulty = 0;
+      } else if (value == "normal" || value == "NORMAL") {
+        options.skirmish_difficulty = 1;
+      } else if (value == "hard" || value == "HARD") {
+        options.skirmish_difficulty = 2;
+      } else {
+        bd::Log("--skirmish-difficulty needs easy, normal, or hard");
+        return 2;
+      }
+      options.skirmish_difficulty_set = true;
+    } else if (arg == "--debug") {
+      options.debug = true;
     } else if (arg == "--seed") {
       const std::string value = need("--seed");
       char* end = nullptr;
@@ -301,6 +318,13 @@ int main(int argc, char** argv) {
   if (!options.audio_test.empty() && !options.video_test.empty()) {
     bd::Log("--audio-test and --video-test are separate");
     return 2;
+  }
+  if (!options.debug) {
+    if (const char* env = std::getenv("BEATDOWN_DEBUG")) {
+      if (env[0] != '\0' && std::string(env) != "0" && std::string(env) != "false" && std::string(env) != "off") {
+        options.debug = true;
+      }
+    }
   }
   if (!options.scale_set) {
     if (const char* env = std::getenv("BEATDOWN_SCALE")) {
@@ -361,9 +385,10 @@ int main(int argc, char** argv) {
     PrintUsage();
     return 2;
   }
-  if ((options.skirmish_opponents_set || options.skirmish_predict_set || options.ai_player || options.seed_set) &&
+  if ((options.skirmish_opponents_set || options.skirmish_predict_set || options.skirmish_difficulty_set ||
+       options.ai_player || options.seed_set) &&
       options.mission.empty() && options.menu_script.empty()) {
-    bd::Log("--skirmish-opponents, --skirmish-predict, --seed, and --ai-player require --mission or --menu-script");
+    bd::Log("--skirmish-opponents, --skirmish-predict, --skirmish-difficulty, --seed, and --ai-player require --mission or --menu-script");
     PrintUsage();
     return 2;
   }

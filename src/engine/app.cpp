@@ -532,6 +532,7 @@ int Run(const Options& options) {
   }
   Shell shell;
   shell.Attach(payload);
+  shell.SetDebug(options.debug);
   if (options.scale_set) {
     shell.SetScaleMode(options.scale);
     Log(std::string("scale override ") + (options.scale <= 0 ? "fit" : std::to_string(options.scale) + "x"));
@@ -540,7 +541,8 @@ int Run(const Options& options) {
   MissionWatch watch;
   bool watching = false;
   LogLines(shell.DrainLog());
-  auto arm_map = [&](const std::string& path, PlayKind kind, int mission, bool grade, int opponents, int predict) {
+  auto arm_map = [&](const std::string& path, PlayKind kind, int mission, bool grade, int opponents, int predict,
+                     int difficulty) {
     shell.Arm(kind, mission, path);
     watching = false;
     if (grade) {
@@ -554,6 +556,7 @@ int Run(const Options& options) {
         SkirmishRequest req;
         req.opponents = options.skirmish_opponents_set ? options.skirmish_opponents : opponents;
         req.predict = options.skirmish_predict_set ? options.skirmish_predict : predict;
+        req.difficulty = options.skirmish_difficulty_set ? options.skirmish_difficulty : difficulty;
         req.ai_player = options.ai_player;
         req.seed = options.seed_set ? options.seed : SkirmishSeedFromClock();
         const SkirmishSetup setup = PlanSkirmish(maps.renderer().map(), req);
@@ -561,8 +564,8 @@ int Run(const Options& options) {
         watch.UseSkirmish(setup.sides, setup.must_kill, setup.rewrite_must_kill);
         LogLines(setup.log);
         Log("skirmish seed=" + std::to_string(setup.seed));
-      } else if (options.skirmish_opponents_set || options.skirmish_predict_set || options.ai_player ||
-                 options.seed_set) {
+      } else if (options.skirmish_opponents_set || options.skirmish_predict_set || options.skirmish_difficulty_set ||
+                 options.ai_player || options.seed_set) {
         Log("skirmish options ignored: not an mp map");
       }
     }
@@ -579,7 +582,7 @@ int Run(const Options& options) {
       Log(map_error);
       return 1;
     }
-    arm_map(options.map, PlayKind::Direct, 0, false, -1, 1);
+    arm_map(options.map, PlayKind::Direct, 0, false, -1, 1, 1);
   }
   if (!options.mission.empty()) {
     if (payload.empty()) {
@@ -603,7 +606,7 @@ int Run(const Options& options) {
                               ? PlayKind::Campaign
                               : (mission.multiplayer ? PlayKind::Skirmish : PlayKind::Direct);
     const int number = kind == PlayKind::Campaign ? mission.mission : 0;
-    arm_map(mission.path, kind, number, true, -1, 1);
+    arm_map(mission.path, kind, number, true, -1, 1, 1);
   }
   if (options.viewer || maps.active) {
     shell.screen = ShellScreen::Hidden;
@@ -919,6 +922,7 @@ int Run(const Options& options) {
   int frame = 0;
   bool quit = false;
   bool name_osk = false;
+  bool input_test_logged = false;
 
   while (!quit) {
     const auto now = clock::now();
@@ -1024,6 +1028,12 @@ int Run(const Options& options) {
         return;
       }
       if (command.kind == ShellCommand::Kind::OpenViewer) {
+        // The main-menu VIEWER row is only built when --debug is set. Refuse
+        // the command anyway so a scripted confirm cannot open it.
+        if (!options.debug && !options.viewer) {
+          return;
+        }
+        Log("screen viewer");
         if (load_viewer()) {
           viewer.open = true;
           shell.OnViewer();
@@ -1045,7 +1055,7 @@ int Run(const Options& options) {
                                   ? PlayKind::Campaign
                                   : (command.multiplayer ? PlayKind::Skirmish : shell.kind());
         const int number = kind == PlayKind::Campaign ? command.mission : 0;
-        arm_map(command.path, kind, number, true, command.opponents, command.predict);
+        arm_map(command.path, kind, number, true, command.opponents, command.predict, command.difficulty);
         shell.OnStarted();
       }
       LogLines(shell.DrainLog());
@@ -1169,8 +1179,11 @@ int Run(const Options& options) {
           maps.listing = true;
           maps.list_index = 0;
         } else if (menu.index == 2) {
-          if (load_viewer()) {
-            viewer.open = true;
+          if (options.debug || options.viewer) {
+            Log("screen viewer");
+            if (load_viewer()) {
+              viewer.open = true;
+            }
           }
         } else if (menu.index == 3) {
           osk.open = true;
@@ -1292,7 +1305,14 @@ int Run(const Options& options) {
         maps.PlayGroup(1, frame_input.Down(Action::AddSelect));
       }
       if (frame_input.Pressed(Action::Osk)) {
-        maps.debug = !maps.debug;
+        // Back. In normal play this opens pause. The cell overlay is a debug
+        // screen and only toggles with --debug. docs/DEVICE.md.
+        if (options.debug) {
+          maps.debug = !maps.debug;
+          Log(std::string("debug overlay ") + (maps.debug ? "on" : "off"));
+        } else {
+          apply_shell(shell.PauseKey());
+        }
       }
       if (frame_input.Pressed(Action::Menu)) {
         apply_shell(shell.PauseKey());
@@ -1302,11 +1322,15 @@ int Run(const Options& options) {
           dragging = false;
           boxing = false;
           maps.PlayDeselect();
-        } else {
+        } else if (options.debug) {
+          // Milestone-1 input test. Closing the map while the shell is hidden
+          // falls through to DrawFrame (four squares and the button line).
           maps.Close();
         }
       }
-    } else {
+    } else if (options.debug) {
+      // Milestone-1 input test. These buttons only run after --debug has
+      // closed the map onto that screen. A normal launch never reaches here.
       nav_hold = 0.f;
       if (frame_input.Pressed(Action::Confirm)) {
         dragging = true;
@@ -1595,11 +1619,25 @@ int Run(const Options& options) {
       if (maps.listing) {
         DrawMapList(fb, maps.names, maps.list_index);
       }
-    } else {
+    } else if (options.debug) {
+      // Milestone-1 input test: four colored squares and the button line.
+      // Reachable only after --debug closes a map with B and nothing selected.
+      if (!input_test_logged) {
+        input_test_logged = true;
+        Log("screen input-test");
+      }
       DrawFrame(fb, view);
       if (maps.listing) {
         DrawMapList(fb, maps.names, maps.list_index);
       }
+    } else if (!options.viewer) {
+      // Do not leave a normal session on the input test. A closed map returns
+      // to the main menu instead.
+      if (shell.screen == ShellScreen::Hidden) {
+        shell.Show(ShellScreen::Main);
+        LogLines(shell.DrainLog());
+      }
+      shell.Draw(fb, view.cursor_x, view.cursor_y);
     }
     if (osk.open && shell.screen != ShellScreen::Hidden) {
       DrawOsk(fb, osk);

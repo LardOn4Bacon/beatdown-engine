@@ -1,0 +1,3 @@
+# Back alone, while a map is up and nothing is selected.
+0 button back down
+16 button back up

@@ -46,7 +46,9 @@ All of those rolls come from the session seed. The seed is logged (`skirmish see
 
 `--ai-player` sets the computer-run flag on gang 0 as well, so a headless sim can play both sides. Gang 0 is still the local gang for the win/loss check. This flag is not on the menu.
 
-The skirmish menu adds two rows to the existing list, moved with the d-pad or the left stick and confirmed with A, the same as the other menus. B leaves the menu. Opponents is 1, 2 or 3. The default is however many of gangs 1-3 the selected map actually occupies. Predictability is the three settings above. Neither row exists in the original lobby (skirmish-setup.md section 7).
+The skirmish menu adds three rows to the existing list, moved with the d-pad or the left stick and confirmed with A, the same as the other menus. B leaves the menu. Opponents is 1, 2 or 3. The default is however many of gangs 1-3 the selected map actually occupies. Predictability is the three settings above. Difficulty is `EASY`, `NORMAL` (default), or `HARD`. Left and right change it, and A steps it forward, the same as an options row. The last choice is written to the settings file (`skirmish_difficulty=easy|normal|hard`) the way music volume is. None of these rows exist in the original lobby (skirmish-setup.md section 7).
+
+`--skirmish-difficulty` overrides the menu for that run, including a run started by `--menu-script`. `HARD` is the behaviour from before the setting existed. `NORMAL` is what a menu uses when the settings file has no key.
 
 ## Headless
 
@@ -57,10 +59,10 @@ beatdown --data DIR --mission maps/mpX.map --ai-player --skirmish-opponents 1 --
 
 `--mission` must be an `mp*.map`. The same flags on a campaign mission are ignored and the campaign seed stays 1. `--skirmish-opponents 0` is the spec path and ends WIN at the first 4000 ms check when the player gang is still alive.
 
-`--seed`, `--skirmish-opponents`, `--skirmish-predict`, and `--ai-player` are also accepted with `--menu-script`. They apply when that script starts an mp map, the same way they apply to `--mission`. A campaign start from the script ignores them. Without either `--mission` or `--menu-script` the flags are an error, so a menu run can be repeated with `--seed`. `--sim-ticks` is accepted with `--menu-script` as well, so the match the script starts can run for a fixed number of steps.
+`--seed`, `--skirmish-opponents`, `--skirmish-predict`, `--skirmish-difficulty`, and `--ai-player` are also accepted with `--menu-script`. They apply when that script starts an mp map, the same way they apply to `--mission`. A campaign start from the script ignores them. Without either `--mission` or `--menu-script` the flags are an error, so a menu run can be repeated with `--seed`. `--sim-ticks` is accepted with `--menu-script` as well, so the match the script starts can run for a fixed number of steps.
 
 ```text
-beatdown --data DIR --menu-script FILE --seed S --skirmish-opponents N --headless --sim-ticks T
+beatdown --data DIR --menu-script FILE --seed S --skirmish-opponents N --skirmish-difficulty hard --headless --sim-ticks T
 ```
 
 ## Seek (engine deviation)
@@ -84,3 +86,26 @@ When the member has no order, the existing scan found nobody, and the member has
 | defensive (weight 0-49) | holds on its start cell until an enemy is within 420 px, its alive count drops, or the hold ends (a few seconds, capped at 8 s) | the same, with a longer hold and some of the wild rolls | the longest hold, still capped at 8 s, then more idle and regroup |
 
 A defensive gang that has left its start cell does not walk home to hold again. After a fight the long hold is not restarted. Wild and mixed may path once toward their own centroid (regroup) before the next hunt, and only when the gang still has another living member. Steady does not. Every roll is the session LCG, so one seed and one predictability produce one seek log, and the match ends without a human order.
+
+## Difficulty (engine deviation)
+
+Nothing in docs/rules/ describes a difficulty slider. Combat ranges, damage, ammo, money, and unit stats stay the values in docs/rules/. Difficulty only changes when a computer member waits, how many of them leave home, and which already-legal target they prefer. `HARD` runs the seek step above with the same rolls and the same logged numbers as before this setting. A campaign tick still never enters it.
+
+The opening hold is where the grace period lives. The hard formula runs first, including its roll and its 8000 ms cap. Normal then takes that result times 2 and adds 12000 ms (cap 28000). Easy takes it times 3 and adds 28000 ms (cap 52000). The add is the grace: on a one-member gang it is the soonest that member can leave. Hard adds nothing, so a hard log does not contain `decide=grace`.
+
+| knob | hard | normal | easy |
+|---|---|---|---|
+| opening hold | the formula above | ×2 + 12000 ms, cap 28000 | ×3 + 28000 ms, cap 52000 |
+| seek re-check | 512 / 896 / 1280 ms | ×2 | ×3 |
+| attack and regroup delay | formula, cap 480 ms | ×2, cap 960 | ×3, cap 1600 |
+| route idle and the opening idle gate | formula | ×2 | ×3 |
+| seek idle pause | formula, cap 1800 ms | ×2, cap 3600 | ×3, cap 5400 |
+| aggro radius | 420 px | 280 px | 160 px |
+| who leaves home | every member | about half, rotating every 8 s | about a third, rotating every 12 s |
+| joining a mate's target | always | two slots in three | one slot in five |
+| switching to the weakest unit | the repick stands | a repick that lands on the lowest hp stays on the scan's first target | the same |
+| outnumbered | hunt | regroup when the largest enemy gang has at least twice our number, until someone is inside the aggro radius | regroup when any enemy gang is larger, same radius |
+
+A gang of one is all committed, so the wave row does not change `mpfar`. The mate-target row does not either, because there is no second member to join. Those two are for a larger gang. The hold, the cadence, the delays, and the aggro radius are what stretch a one-member match.
+
+Joining a mate and refusing the weakest target do not draw a random number. The repick chance is the hard chance, so a softer setting does not skip a roll the hard path would have taken. The same seed and the same predictability still produce one log per difficulty, and the hard log matches the log from before difficulty existed.

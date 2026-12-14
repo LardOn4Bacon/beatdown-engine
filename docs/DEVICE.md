@@ -62,4 +62,16 @@ The longer measurement notes, including why a capability-map file alone does not
 
 ## Controls
 
-Left stick moves a virtual cursor (deadzone and acceleration). Right stick or d-pad scrolls the camera. A confirms and, held and dragged, draws a box-select rectangle. B cancels. X and Y are command slots. Shoulders cycle, triggers change group. Start opens a two-line menu. Back or F2 opens the on-screen keyboard skeleton (a grid that writes into a text field). Keyboard and mouse cover the same actions when no pad is attached. Pads hot-plug through `SDL_GameController`.
+Left stick moves a virtual cursor (deadzone and acceleration). Right stick or d-pad scrolls the camera. A confirms and, held and dragged, draws a box-select rectangle. B cancels a selection. With nothing selected and no box being dragged, B does nothing: it does not leave the map. X and Y are command slots. Shoulders cycle, triggers change group. Start opens the pause menu during a match (Resume, Abort) and confirms or toggles the shell menus the same way it always has. Back during a match opens that same pause menu. On the campaign name row, Back or F2 still opens the on-screen keyboard. Keyboard and mouse cover the same actions when no pad is attached. Pads hot-plug through `SDL_GameController`.
+
+Bindings are SDL names in `config/bindings.cfg`. Confirm is `button:a` (`SDL_CONTROLLER_BUTTON_A`). Cancel is `button:b` (`SDL_CONTROLLER_BUTTON_B`). A Retroid Pocket 6 target can print Nintendo labels on the faces, so the physical button that sends SDL B is the engine's B even when the plastic says otherwise. The engine does not swap A and B for `xbox-elite`.
+
+### Debug screens
+
+Two test screens from the milestone-1 scaffold used to open during a normal game.
+
+The input test is `DrawFrame` in `src/engine/pattern.cpp`. It is four squares (red, green, blue, yellow) with a status line along the top (FPS, cycle, group, and ADD / QUE / CMD1 / CMD2 while those buttons are held). It opened because Cancel, with a map up and nothing selected, called `maps.Close()` and left the shell hidden. The next frame had no menu and no map, so it drew that pattern. The button is SDL B (`cancel = button:b`), or Backspace, which is the same action.
+
+The other one is the cell and flag overlay (`maps.debug`). Back (`osk = button:back`, and F2) toggled it during a match. The main menu also had a VIEWER row that opened the palette and sprite browser, and the input-test screen had its own menu (MAPS, VIEWER, KEYBOARD).
+
+None of those open from the controller unless the process was started with `--debug` or `BEATDOWN_DEBUG` set to something other than `0`, `false`, or `off`. With that flag, B and nothing selected still closes the map onto the input test, Back toggles the cell overlay instead of pause, and the main menu shows VIEWER. `--viewer` on the command line still opens the palette and sprite browser; that flag is the browser, not a controller shortcut.
