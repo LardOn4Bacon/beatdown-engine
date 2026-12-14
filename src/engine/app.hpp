@@ -19,6 +19,14 @@ struct Options {
   std::string script;
   std::string menu_script;
   std::string mission;
+  // Single-device skirmish. opponents -1 means "not set" (use the map, or the menu).
+  bool skirmish_opponents_set = false;
+  int skirmish_opponents = -1;
+  bool skirmish_ai_set = false;
+  int skirmish_ai = 1;
+  bool seed_set = false;
+  uint32_t seed = 1;
+  bool autoplay = false;
   std::string music_dir;
   std::string movies_dir;
   std::string audio_test;

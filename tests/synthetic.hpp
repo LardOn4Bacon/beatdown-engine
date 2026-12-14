@@ -900,6 +900,38 @@ inline std::string WriteCampaignFixtures(const std::filesystem::path& root) {
   if (const std::string err = WriteBytes(root / "maps" / "mp1.map", MakeMap(mp)); !err.empty()) {
     return err;
   }
+
+  // Adjacent melee crews. mpauto loses: red has 1 hp. mpwin wins: yellow has 1 hp.
+  // Cash and ammo stay on the records. Eliminate is on for every shipped mp map.
+  auto melee = [&](int slot, int cell_x, int cell_y, int owner, int hp, int cash, int ammo) {
+    SynthUnit unit = person(slot, cell_x, cell_y, owner, hp, cash);
+    unit.type = 7;
+    unit.ammo = static_cast<uint8_t>(ammo);
+    return unit;
+  };
+  auto mp_settings = [](SynthMap& map) {
+    map.settings[0x00] = 1;
+    map.settings[0x02] = 1;
+    map.settings[0x03] = 1;
+    map.settings[0x04] = 1;
+    map.settings[0x05] = 1;
+  };
+  SynthMap mp_loss;
+  grid(mp_loss, "MP AUTO", "SKIRMISH");
+  mp_settings(mp_loss);
+  mp_loss.units.push_back(melee(0, 2, 2, 0, 1, 10, 3));
+  mp_loss.units.push_back(melee(32, 3, 2, 1, 400, 20, 4));
+  SynthMap mp_win;
+  grid(mp_win, "MP WIN", "SKIRMISH");
+  mp_settings(mp_win);
+  mp_win.units.push_back(melee(0, 2, 2, 0, 400, 11, 3));
+  mp_win.units.push_back(melee(32, 3, 2, 1, 1, 21, 4));
+  if (const std::string err = WriteBytes(root / "maps" / "mpauto.map", MakeMap(mp_loss)); !err.empty()) {
+    return err;
+  }
+  if (const std::string err = WriteBytes(root / "maps" / "mpwin.map", MakeMap(mp_win)); !err.empty()) {
+    return err;
+  }
   if (const std::string err = WriteText(root / "res" / "beatdown.cfg",
                                         "[SYSTEM]\r\nDisplayFPS=1\r\nCampaign=beatdown.cpg\r\n");
       !err.empty()) {

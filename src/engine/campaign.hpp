@@ -91,12 +91,24 @@ struct ObjectiveState {
 ObjectiveState EvaluateObjectives(const MissionObjectives& objectives, const Roster& roster, const ObjectiveState& prev,
                                   int64_t prev_ms, int64_t now_ms);
 
+// docs/rules/skirmish-setup.md section 4 (0x4132c0) for an mp match.
+// Reach is checked every update. Every 4000 ms, in order: own gang wiped is
+// a loss; eliminate wins when the not-must-kill-or-dead count reaches 4
+// (a mutual wipe overwrites the loss); kill and protect; then session
+// player count below 2 is a win. `session_players` is 1 + computer opponents
+// in the single-device deviation. Campaign uses EvaluateObjectives.
+ObjectiveState EvaluateSkirmish(const MissionObjectives& objectives, const Roster& roster, const ObjectiveState& prev,
+                                 int64_t prev_ms, int64_t now_ms, int session_players);
+
 std::string FormatObjective(const MissionObjectives& objectives, const ObjectiveState& state);
 std::string FormatResult(const ObjectiveState& state);
 
 class MissionWatch {
  public:
   void Reset(const MissionMap& map, const std::string& path);
+  // After Reset, when this watch is a skirmish. session_players < 2 wins
+  // on the 4000 ms check (docs/rules/skirmish-setup.md section 4 step 5).
+  void ArmSkirmish(int session_players);
   const std::string& load_log() const { return load_log_; }
   const MissionObjectives& objectives() const { return load_.objectives; }
   const ObjectiveState& state() const { return state_; }
@@ -111,6 +123,8 @@ class MissionWatch {
   std::string load_log_;
   int64_t prev_ms_ = 0;
   bool stepped_ = false;
+  bool skirmish_ = false;
+  int session_players_ = 0;
 };
 
 // [SYSTEM] Campaign, default beatdown.cpg when the key is absent (cfg.md,

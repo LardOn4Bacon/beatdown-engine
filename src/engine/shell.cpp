@@ -2,6 +2,7 @@
 
 #include "engine/datadir.hpp"
 #include "engine/font.hpp"
+#include "engine/skirmish.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -25,8 +26,9 @@ constexpr int kActName = 7;
 constexpr int kActBegin = 8;
 constexpr int kActBrief = 9;
 constexpr int kActMap = 10;
-constexpr int kActGangs = 11;
+constexpr int kActOpponents = 11;
 constexpr int kActSkirmishStart = 12;
+constexpr int kActAi = 22;
 constexpr int kActFps = 13;
 constexpr int kActMusic = 18;
 constexpr int kActSfx = 19;
@@ -167,7 +169,33 @@ void Shell::Attach(const std::string& data_root) {
   }
 }
 
+void Shell::SyncOpponents() {
+  if (opponents_map_ == map_index_) {
+    return;
+  }
+  int rivals = 3;
+  if (!skirmish_.empty() && !root_.empty()) {
+    const int counted = RivalGangsInFile(root_, skirmish_[static_cast<size_t>(map_index_)]);
+    if (counted >= 0) {
+      rivals = counted;
+    }
+  }
+  // Menu disallows 0. A map with no rival records still starts at 1; setup
+  // keeps 0 of them and the "< 2 players" rule ends the match.
+  if (rivals < 1) {
+    rivals = 1;
+  }
+  if (rivals > 3) {
+    rivals = 3;
+  }
+  opponents_ = rivals;
+  opponents_map_ = map_index_;
+}
+
 void Shell::Show(ShellScreen next) {
+  if (next == ShellScreen::Skirmish) {
+    SyncOpponents();
+  }
   screen = next;
   index_ = 0;
   const char* label = "main";
@@ -287,7 +315,9 @@ std::vector<Shell::Item> Shell::Items() const {
       } else {
         items.push_back({"MAP " + Upper(Clip(FileName(skirmish_[static_cast<size_t>(map_index_)]), 18)), kActMap});
       }
-      items.push_back({"GANGS " + std::to_string(gangs_), kActGangs});
+      // Deviation: opponents 1-3. 0 is refused here. docs/engine/skirmish-ai.md.
+      items.push_back({"OPPONENTS " + std::to_string(opponents_), kActOpponents});
+      items.push_back({std::string("AI ") + Upper(SkirmishVarianceName(variance_)), kActAi});
       items.push_back({"START", kActSkirmishStart});
       break;
     case ShellScreen::Options:
@@ -380,13 +410,20 @@ void Shell::Adjust(int dir) {
   if (items[static_cast<size_t>(index_)].action == kActMap && !skirmish_.empty()) {
     const int count = static_cast<int>(skirmish_.size());
     map_index_ = (map_index_ + dir + count) % count;
-  } else if (items[static_cast<size_t>(index_)].action == kActGangs) {
-    gangs_ += dir;
-    if (gangs_ < 1) {
-      gangs_ = 4;
-    } else if (gangs_ > 4) {
-      gangs_ = 1;
+    opponents_map_ = -1;
+    SyncOpponents();
+  } else if (items[static_cast<size_t>(index_)].action == kActOpponents) {
+    // D-pad / stick. 0 is not offered. docs/engine/skirmish-ai.md.
+    opponents_ += dir;
+    if (opponents_ < 1) {
+      opponents_ = 3;
+    } else if (opponents_ > 3) {
+      opponents_ = 1;
     }
+    Note("skirmish opponents=" + std::to_string(opponents_));
+  } else if (items[static_cast<size_t>(index_)].action == kActAi) {
+    variance_ = (variance_ + (dir < 0 ? 2 : 1)) % 3;
+    Note(std::string("skirmish ai=") + SkirmishVarianceName(variance_));
   }
 }
 
@@ -532,17 +569,27 @@ ShellCommand Shell::Confirm() {
       command.path = path_;
       command.mission = mission_;
       command.multiplayer = kind_ == PlayKind::Skirmish || IsMultiplayerMap(path_);
-      command.gangs = gangs_;
+      command.opponents = opponents_;
+      command.variance = variance_;
       if (kind_ == PlayKind::Skirmish) {
-        // TODO(docs/formats/map-objects.md, docs/rules/economy.md): the exe
-        // rewrites the eliminate flags for other players, and nothing in the
-        // specs says where gang +0x2c is set. The gang count is recorded.
-        // mp*.map stays on milestone 6's no-AI behaviour.
-        Note("skirmish map=" + path_ + " gangs=" + std::to_string(gangs_) + " ai=0");
+        // docs/rules/skirmish-setup.md sections 3-5, plus the single-device
+        // opponents and variance options. docs/engine/skirmish-ai.md.
+        Note("skirmish map=" + path_ + " opponents=" + std::to_string(opponents_) +
+             " variance=" + SkirmishVarianceName(variance_));
       }
       break;
     case kActMap:
-    case kActGangs:
+      break;
+    case kActOpponents:
+      opponents_ += 1;
+      if (opponents_ > 3) {
+        opponents_ = 1;
+      }
+      Note("skirmish opponents=" + std::to_string(opponents_));
+      break;
+    case kActAi:
+      variance_ = (variance_ + 1) % 3;
+      Note(std::string("skirmish ai=") + SkirmishVarianceName(variance_));
       break;
     case kActSkirmishStart:
       if (skirmish_.empty()) {

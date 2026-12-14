@@ -313,6 +313,98 @@ ObjectiveState EvaluateObjectives(const MissionObjectives& objectives, const Ros
   return state;
 }
 
+ObjectiveState EvaluateSkirmish(const MissionObjectives& objectives, const Roster& roster, const ObjectiveState& prev,
+                                 int64_t prev_ms, int64_t now_ms, int session_players) {
+  if (prev.end != MissionEnd::Play) {
+    return prev;
+  }
+  if (now_ms < prev_ms) {
+    return prev;
+  }
+  ObjectiveState state = prev;
+  state.tick = static_cast<int>(now_ms / 16);
+  for (int gang = 0; gang < 4; ++gang) {
+    state.gang_alive[gang] = roster.Alive(gang);
+  }
+  // docs/rules/skirmish-setup.md section 4 step 1. Reach is every update.
+  // Shipped mp maps leave the reach cell at 0, so this does not end them.
+  if (objectives.reach_x != 0 && objectives.reach_gang < 4) {
+    const int gang = objectives.reach_gang;
+    const int begin = gang * 32;
+    for (int i = begin; i < begin + 32; ++i) {
+      const SlotSnap& unit = roster.slots[static_cast<size_t>(i)];
+      if (!Living(unit)) {
+        continue;
+      }
+      if (unit.cell_x == objectives.reach_x && unit.cell_y == objectives.reach_y) {
+        state.reach_met = true;
+        state.winner = gang;
+        state.end = gang == kPlayerGang ? MissionEnd::Win : MissionEnd::Lose;
+        return state;
+      }
+    }
+  }
+  const bool periodic = prev_ms / kMissionCheckMs != now_ms / kMissionCheckMs;
+  if (!periodic) {
+    return state;
+  }
+  // Step 2. Own gang wiped is a loss. Checked before eliminate.
+  if (state.gang_alive[kPlayerGang] == 0) {
+    state.end = MissionEnd::Lose;
+    state.winner = -1;
+  }
+  // Step 3. Count gangs that are not must-kill or have no one alive.
+  // Reaching 4 wins, and overwrites a loss from this same check.
+  state.wipe_met = false;
+  if (objectives.eliminate) {
+    int count = 0;
+    for (int gang = 0; gang < 4; ++gang) {
+      if (objectives.wipe[gang] == 0 || state.gang_alive[gang] == 0) {
+        ++count;
+      }
+    }
+    state.wipe_met = count >= 4;
+    if (state.wipe_met) {
+      state.winner = kPlayerGang;
+      state.end = MissionEnd::Win;
+    }
+  }
+  // Step 4. Kill-target and protect. Not used by shipped mp maps (all zero).
+  if (state.end == MissionEnd::Play) {
+    state.kills_dead = 0;
+    if (objectives.kill_count == 1 || objectives.kill_count == 2) {
+      for (int i = 0; i < objectives.kill_count; ++i) {
+        const int slot = objectives.kill_slot[i];
+        if (slot >= 0 && slot < kMapUnits) {
+          const SlotSnap& unit = roster.slots[static_cast<size_t>(slot)];
+          if (unit.seen && unit.state > 0x16) {
+            ++state.kills_dead;
+          }
+        }
+      }
+      if (state.kills_dead >= objectives.kill_count) {
+        state.winner = kPlayerGang;
+        state.end = MissionEnd::Win;
+      }
+    }
+    state.protect_dead = false;
+    if (objectives.protect && objectives.protect_slot < kMapUnits) {
+      state.protect_dead = DeadState(roster.slots[objectives.protect_slot]);
+    }
+    if (state.end == MissionEnd::Play && state.protect_dead) {
+      state.end = MissionEnd::Lose;
+      state.winner = -1;
+    }
+  }
+  // Step 5. Session below 2 players wins. Single-device with 0 opponents
+  // reports session_players 1. A later step does not clear a win already set.
+  if (session_players < 2) {
+    state.winner = kPlayerGang;
+    state.end = MissionEnd::Win;
+  }
+  return state;
+}
+
 std::string FormatObjective(const MissionObjectives& objectives, const ObjectiveState& state) {
   const int need = (objectives.kill_count == 1 || objectives.kill_count == 2) ? objectives.kill_count : 0;
   std::ostringstream out;
@@ -333,7 +425,14 @@ void MissionWatch::Reset(const MissionMap& map, const std::string& path) {
   state_ = {};
   prev_ms_ = 0;
   stepped_ = false;
+  skirmish_ = false;
+  session_players_ = 0;
   load_log_ = FormatMissionLoad(load_, path);
+}
+
+void MissionWatch::ArmSkirmish(int session_players) {
+  skirmish_ = true;
+  session_players_ = session_players;
 }
 
 std::string MissionWatch::Step(const Roster& roster, int64_t prev_ms, int64_t now_ms) {
@@ -341,7 +440,8 @@ std::string MissionWatch::Step(const Roster& roster, int64_t prev_ms, int64_t no
     return {};
   }
   const bool periodic = prev_ms / kMissionCheckMs != now_ms / kMissionCheckMs && now_ms >= prev_ms;
-  const ObjectiveState next = EvaluateObjectives(load_.objectives, roster, state_, prev_ms, now_ms);
+  const ObjectiveState next = skirmish_ ? EvaluateSkirmish(load_.objectives, roster, state_, prev_ms, now_ms, session_players_)
+                                        : EvaluateObjectives(load_.objectives, roster, state_, prev_ms, now_ms);
   const bool ended = next.end != state_.end;
   state_ = next;
   prev_ms_ = now_ms;

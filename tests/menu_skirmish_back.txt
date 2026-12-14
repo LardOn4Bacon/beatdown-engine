@@ -1,0 +1,9 @@
+# Skirmish, then B back to the main menu.
+0 button dpdown down
+16 button dpdown up
+32 button dpdown down
+48 button dpdown up
+64 button a down
+80 button a up
+96 button b down
+112 button b up

@@ -334,6 +334,8 @@ void Playfield::Reset(const MissionMap& map, const Tileset& tiles, const UnitTim
   now_ = 0;
   have_order_ = false;
   rng_ = 1;
+  variance_.reset();
+  ai_log_.clear();
   note_ = "path: docs/rules/pathing.md. combat: docs/rules/combat.md (splash is centre+N+NE+E). "
           "economy: docs/rules/economy.md. ai: docs/rules/ai.md. tick 16 ms, seed 1.";
 }

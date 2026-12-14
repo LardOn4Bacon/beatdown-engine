@@ -18,6 +18,8 @@ void PrintUsage() {
       << "                [--anim-test FILE] [--anim-bank N] [--script FILE]\n"
       << "                [--sim-ticks N] [--debug-log N]\n"
       << "                [--mission NAME] [--menu-script FILE]\n"
+      << "                [--skirmish-opponents N] [--skirmish-ai steady|med|wild]\n"
+      << "                [--seed N] [--autoplay|--ai-player]\n"
       << "                [--music DIR] [--movies DIR] [--audio-test FILE] [--video-test NAME]\n"
       << "\n"
       << "Point --data at a folder of Beatdown files you legally own. The folder may be\n"
@@ -35,6 +37,8 @@ void PrintUsage() {
       << "          --map PATH --units on --headless --sim-ticks N --screenshot OUT\n"
       << "          --map PATH --headless --debug-log N --sim-ticks N\n"
       << "          --data DIR --mission NAME --headless --sim-ticks N\n"
+      << "          --data DIR --mission maps/mpX.map --skirmish-opponents N --seed S --headless --sim-ticks T\n"
+      << "          --data DIR --mission maps/mpX.map --skirmish-opponents N --seed S --autoplay --headless --sim-ticks T\n"
       << "          --data DIR --menu-script FILE --headless\n"
       << "          --audio-test OUT.wav\n"
       << "          --video-test NAME --frames N --screenshot OUT.png\n";
@@ -225,6 +229,45 @@ int main(int argc, char** argv) {
       options.menu_script = need("--menu-script");
     } else if (arg == "--mission") {
       options.mission = need("--mission");
+    } else if (arg == "--skirmish-opponents") {
+      const std::string value = need("--skirmish-opponents");
+      char* end = nullptr;
+      const long parsed = std::strtol(value.c_str(), &end, 10);
+      if (end == value.c_str() || *end != '\0' || parsed < 0 || parsed > 3) {
+        bd::Log("--skirmish-opponents needs an integer from 0 to 3");
+        return 2;
+      }
+      options.skirmish_opponents = static_cast<int>(parsed);
+      options.skirmish_opponents_set = true;
+    } else if (arg == "--skirmish-ai") {
+      const std::string value = need("--skirmish-ai");
+      if (value == "steady" || value == "0") {
+        options.skirmish_ai = 0;
+      } else if (value == "med" || value == "1") {
+        options.skirmish_ai = 1;
+      } else if (value == "wild" || value == "2") {
+        options.skirmish_ai = 2;
+      } else {
+        bd::Log("--skirmish-ai needs steady, med, or wild");
+        return 2;
+      }
+      options.skirmish_ai_set = true;
+    } else if (arg == "--seed") {
+      const std::string value = need("--seed");
+      if (value.empty() || value[0] == '-') {
+        bd::Log("--seed needs an integer from 0 to 4294967295");
+        return 2;
+      }
+      char* end = nullptr;
+      const unsigned long parsed = std::strtoul(value.c_str(), &end, 10);
+      if (end == value.c_str() || *end != '\0' || parsed > 4294967295ul) {
+        bd::Log("--seed needs an integer from 0 to 4294967295");
+        return 2;
+      }
+      options.seed = static_cast<uint32_t>(parsed);
+      options.seed_set = true;
+    } else if (arg == "--autoplay" || arg == "--ai-player") {
+      options.autoplay = true;
     } else if (arg == "--sim-ticks") {
       const std::string value = need("--sim-ticks");
       char* end = nullptr;
@@ -304,6 +347,12 @@ int main(int argc, char** argv) {
   if ((options.camera_set || options.sim_set || options.debug_every > 0) && options.map.empty() &&
       options.mission.empty()) {
     bd::Log("--camera, --sim-ticks, and --debug-log require --map or --mission");
+    PrintUsage();
+    return 2;
+  }
+  const bool skirmish_cli = options.skirmish_opponents_set || options.skirmish_ai_set || options.seed_set || options.autoplay;
+  if (skirmish_cli && options.mission.empty() && options.menu_script.empty()) {
+    bd::Log("--skirmish-opponents, --skirmish-ai, --seed, and --autoplay require --mission or --menu-script");
     PrintUsage();
     return 2;
   }
