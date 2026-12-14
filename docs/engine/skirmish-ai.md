@@ -56,3 +56,31 @@ beatdown --data DIR --mission maps/mpX.map --ai-player --skirmish-opponents 1 --
 ```
 
 `--mission` must be an `mp*.map`. The same flags on a campaign mission are ignored and the campaign seed stays 1. `--skirmish-opponents 0` is the spec path and ends WIN at the first 4000 ms check when the player gang is still alive.
+
+`--seed`, `--skirmish-opponents`, `--skirmish-predict`, and `--ai-player` are also accepted with `--menu-script`. They apply when that script starts an mp map, the same way they apply to `--mission`. A campaign start from the script ignores them. Without either `--mission` or `--menu-script` the flags are an error, so a menu run can be repeated with `--seed`. `--sim-ticks` is accepted with `--menu-script` as well, so the match the script starts can run for a fixed number of steps.
+
+```text
+beatdown --data DIR --menu-script FILE --seed S --skirmish-opponents N --headless --sim-ticks T
+```
+
+## Seek (engine deviation)
+
+Nothing in docs/rules describes this. The campaign gang AI only acquires a target within 350 px (310 for Illinator) with line of sight, and with no order it follows a route (ai.md section 3). Shipped mp maps have no routes. Their gangs start 15 or more cells apart, about 495 px, so a computer member never sees an enemy and never walks. Autoplay stays at full counts. A fight that a script starts ends the same way: when the target dies the order drops, and the survivor stands.
+
+Seek runs only for a skirmish computer member, including gang 0 when `--ai-player` is set. `VarianceUnit` is false on a campaign tick, so this function is not called, no seek roll is drawn, and the campaign idle-pause seed stays 1. A pinned campaign sim hash covers a rival inside 350 px, a rival on a route, and a rival with no route more than 500 px away.
+
+When the member has no order, the existing scan found nobody, and the member has no route:
+
+- The destination is the nearest living enemy member. If that enemy gang's centroid has a cheaper path, the member walks there instead. Cost is the existing A* cost (straight 2, diagonal 4). A path that does not reach is more expensive than any path that does. A tie keeps the member.
+- The walk uses `PathToward`, the same pathfinder as a chase. Seek does not set order `0x12`. Range, line of sight, ammo, and the 10-repath limit are unchanged.
+- The choice is not made every tick. Steady re-checks every 512 ms, mixed every 896 ms, wild every 1280 ms. A path that does not start is tried again after 240 ms.
+- Once someone is inside the 350 px scan with a clear line, that scan takes over and the fight is the campaign one.
+
+`SkirmishAiVariance` scales the timing from the same session seed:
+
+| | steady | mixed | wild |
+|---|---|---|---|
+| aggressive (weight 50-100) | short hold, then the nearest enemy, no idle, no regroup, no re-pick | a longer hold, sometimes an idle, a regroup, or a later enemy | the longest of those, and the rolls are more common |
+| defensive (weight 0-49) | holds on its start cell until an enemy is within 420 px, its alive count drops, or the hold ends (a few seconds, capped at 8 s) | the same, with a longer hold and some of the wild rolls | the longest hold, still capped at 8 s, then more idle and regroup |
+
+A defensive gang that has left its start cell does not walk home to hold again. After a fight the long hold is not restarted. Wild and mixed may path once toward their own centroid (regroup) before the next hunt, and only when the gang still has another living member. Steady does not. Every roll is the session LCG, so one seed and one predictability produce one seek log, and the match ends without a human order.

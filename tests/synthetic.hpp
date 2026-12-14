@@ -926,6 +926,29 @@ inline std::string WriteCampaignFixtures(const std::filesystem::path& root) {
   if (const std::string err = WriteBytes(root / "maps" / "mpfight.map", MakeMap(fight)); !err.empty()) {
     return err;
   }
+
+  // Four gangs, no routes, 17 cells (561 px) apart. The 350 px scan cannot see
+  // across that gap. Computer opponents have to seek or the match never ends.
+  SynthMap far;
+  far.w = 58;
+  far.h = 8;
+  far.play.assign(static_cast<size_t>(far.w * far.h), 0);
+  far.tileset = "day.til";
+  far.title = "MP FAR";
+  far.briefing = "SKIRMISH";
+  far.have_settings = true;
+  far.settings[0x00] = 1;
+  far.settings[0x02] = 1;
+  far.settings[0x03] = 1;
+  far.settings[0x04] = 1;
+  far.settings[0x05] = 1;
+  far.units.push_back(fighter(0, 2, 3, 0, 12, 0, 0));
+  far.units.push_back(fighter(32, 19, 3, 1, 12, 0, 0));
+  far.units.push_back(fighter(64, 36, 3, 2, 12, 0, 0));
+  far.units.push_back(fighter(96, 53, 3, 3, 12, 0, 0));
+  if (const std::string err = WriteBytes(root / "maps" / "mpfar.map", MakeMap(far)); !err.empty()) {
+    return err;
+  }
   if (const std::string err = WriteText(root / "res" / "beatdown.cfg",
                                         "[SYSTEM]\r\nDisplayFPS=1\r\nCampaign=beatdown.cpg\r\n");
       !err.empty()) {

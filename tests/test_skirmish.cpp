@@ -4,7 +4,9 @@
 
 #include "synthetic.hpp"
 
+#include <cstdint>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -303,11 +305,201 @@ void TestSeedAndCampaign() {
   CHECK(plain.seed() == 1);
 }
 
+uint64_t Fnv(const std::string& text) {
+  uint64_t hash = 14695981039346656037ull;
+  for (unsigned char ch : text) {
+    hash ^= ch;
+    hash *= 1099511628211ull;
+  }
+  return hash;
+}
+
+// Campaign sim fingerprint. A far rival with no route must stay put: the 350 px
+// scan does not seek. Pinned so a skirmish-only change cannot move this hash.
+void TestCampaignPin() {
+  const bd::Tileset tiles = OpenTiles();
+  synthetic::SynthUnit player = Man(0, 2, 2, 0, 9, 90);
+  synthetic::SynthUnit close = Man(32, 4, 2, 1, 9, 40);
+  synthetic::SynthUnit routed = Man(33, 22, 2, 1, 9, 70);
+  routed.wp_count = 2;
+  routed.waits[0] = 0;
+  routed.waits[1] = 100;
+  routed.waypoints[0] = 2 * 200 + 26;
+  routed.waypoints[1] = 2 * 200 + 22;
+  synthetic::SynthUnit far = Man(34, 22, 6, 1, 9, 70);
+  synthetic::SynthUnit other = Man(64, 40, 4, 2, 9, 55);
+  bd::Playfield play;
+  play.Reset(CampaignMap(48, 10, {player, close, routed, far, other}), tiles, bd::ShippedTiming());
+  CHECK(!play.skirmish_active());
+  CHECK(play.computer_run(1));
+  CHECK(!play.computer_run(0));
+  const int far_x = play.cell_x(34);
+  const int far_y = play.cell_y(34);
+  const int other_x = play.cell_x(64);
+  const int other_y = play.cell_y(64);
+  Steps(play, 240);
+  CHECK(play.cell_x(34) == far_x);
+  CHECK(play.cell_y(34) == far_y);
+  CHECK(play.cell_x(64) == other_x);
+  CHECK(play.cell_y(64) == other_y);
+  CHECK(play.order_of(32) == 0x12);
+  CHECK(play.skirmish_decisions().empty());
+  CHECK(play.seed() != 0);
+  std::ostringstream text;
+  text << play.seed() << '\n';
+  for (int slot : {0, 32, 33, 34, 64}) {
+    text << slot << ' ' << play.cell_x(slot) << ' ' << play.cell_y(slot) << ' ' << play.hp(slot) << ' '
+         << play.state(slot) << ' ' << play.order_of(slot) << ' ' << play.ammo(slot) << '\n';
+  }
+  // Captured before the skirmish seek existed. A campaign tick must not move it.
+  CHECK(Fnv(text.str()) == 897861136810433432ull);
+}
+
+bd::MissionMap FarMap() {
+  // 17 cells * 33 px = 561, past the 350 px scan and past 500 px.
+  return SkirmishMap(58, 8,
+                     {Man(0, 2, 3, 0, 9, 12), Man(32, 19, 3, 1, 9, 12), Man(64, 36, 3, 2, 9, 12),
+                      Man(96, 53, 3, 3, 9, 12)});
+}
+
+struct SeekRun {
+  bd::MissionEnd end = bd::MissionEnd::Play;
+  int tick = 0;
+  std::string log;
+  int cell[4]{};
+  int hp[4]{};
+};
+
+SeekRun PlayFar(const bd::Tileset& tiles, const bd::MissionMap& map, uint32_t seed, int predict, int budget) {
+  bd::SkirmishRequest req;
+  req.opponents = 3;
+  req.predict = predict;
+  req.ai_player = true;
+  req.seed = seed;
+  Started match = Start(map, tiles, req);
+  int ticks = 0;
+  while (ticks < budget && match.watch.state().end == bd::MissionEnd::Play) {
+    Advance(match, 1);
+    ++ticks;
+  }
+  SeekRun out;
+  out.end = match.watch.state().end;
+  out.tick = match.watch.state().tick;
+  out.log = match.play.skirmish_log();
+  const int slots[4] = {0, 32, 64, 96};
+  for (int i = 0; i < 4; ++i) {
+    out.cell[i] = match.play.cell_x(slots[i]);
+    out.hp[i] = match.play.hp(slots[i]);
+  }
+  return out;
+}
+
+void TestSeek() {
+  const bd::Tileset tiles = OpenTiles();
+  const bd::MissionMap map = FarMap();
+  const int gap = (19 - 2) * 33;
+  CHECK(gap > 500);
+  CHECK(gap > 350);
+
+  // Same geometry, campaign rules: no variance, no seek, nobody walks.
+  bd::Playfield camp;
+  camp.Reset(map, tiles, bd::ShippedTiming());
+  CHECK(!camp.skirmish_active());
+  CHECK(!camp.computer_run(0));
+  CHECK(camp.computer_run(1));
+  Steps(camp, 200);
+  CHECK(camp.cell_x(0) == 2);
+  CHECK(camp.cell_x(32) == 19);
+  CHECK(camp.cell_x(64) == 36);
+  CHECK(camp.cell_x(96) == 53);
+  CHECK(camp.skirmish_decisions().empty());
+
+  bd::SkirmishRequest steady;
+  steady.opponents = 3;
+  steady.predict = static_cast<int>(bd::SkirmishPredict::Steady);
+  steady.ai_player = true;
+  steady.seed = 1;
+  Started hold = Start(map, tiles, steady);
+  CHECK(hold.setup.opponents == 3);
+  CHECK(hold.play.computer_run(0));
+  CHECK(hold.play.computer_run(1));
+  CHECK(hold.play.computer_run(2));
+  CHECK(hold.play.computer_run(3));
+  const int start_x[4] = {2, 19, 36, 53};
+  const int slots[4] = {0, 32, 64, 96};
+  // Defensive gangs are still on their start cell. Aggressive ones may already be walking.
+  Advance(hold, 30);
+  for (int gang = 0; gang < 4; ++gang) {
+    if (hold.setup.personality[gang] < 50) {
+      CHECK(hold.play.cell_x(slots[gang]) == start_x[gang]);
+      CHECK(hold.play.cell_y(slots[gang]) == 3);
+    }
+  }
+  CHECK(hold.play.skirmish_decisions().find("decide=seek-hold") != std::string::npos);
+  CHECK(hold.play.skirmish_decisions().find("decide=seek-regroup-check") == std::string::npos);
+  CHECK(hold.play.skirmish_decisions().find("decide=seek-repick-check") == std::string::npos);
+
+  const uint32_t seeds[] = {1, 2, 5, 11, 42};
+  const int predicts[] = {static_cast<int>(bd::SkirmishPredict::Steady), static_cast<int>(bd::SkirmishPredict::Mixed),
+                          static_cast<int>(bd::SkirmishPredict::Wild)};
+  SeekRun again;
+  bool have_again = false;
+  for (uint32_t seed : seeds) {
+    for (int predict : predicts) {
+      const SeekRun run = PlayFar(tiles, map, seed, predict, 8000);
+      if (run.end == bd::MissionEnd::Play) {
+        std::cerr << "seek did not end seed=" << seed << " predict=" << predict << " tick=" << run.tick << "\n"
+                  << run.log << '\n';
+      }
+      CHECK(run.end == bd::MissionEnd::Win || run.end == bd::MissionEnd::Lose);
+      CHECK(run.log.find("decide=seek") != std::string::npos);
+      CHECK(run.tick > 0);
+      CHECK(run.tick <= 8000);
+      if (seed == 11 && predict == static_cast<int>(bd::SkirmishPredict::Wild)) {
+        again = PlayFar(tiles, map, seed, predict, 8000);
+        have_again = true;
+        CHECK(again.end == run.end);
+        CHECK(again.tick == run.tick);
+        CHECK(again.log == run.log);
+        for (int i = 0; i < 4; ++i) {
+          CHECK(again.cell[i] == run.cell[i]);
+          CHECK(again.hp[i] == run.hp[i]);
+        }
+      }
+    }
+  }
+  CHECK(have_again);
+  const SeekRun other = PlayFar(tiles, map, 12, static_cast<int>(bd::SkirmishPredict::Wild), 8000);
+  CHECK(other.log != again.log);
+
+  // Two members so wild can regroup. Steady never rolls that check.
+  const bd::MissionMap pair =
+      SkirmishMap(40, 8, {Man(0, 2, 2, 0, 9, 40), Man(1, 3, 2, 0, 9, 40), Man(32, 22, 2, 1, 9, 40), Man(33, 23, 2, 1, 9, 40)});
+  auto variance_of = [&](int predict) {
+    bd::SkirmishRequest req;
+    req.opponents = 1;
+    req.predict = predict;
+    req.ai_player = true;
+    req.seed = 7;
+    Started match = Start(pair, tiles, req);
+    Advance(match, 900);
+    return match.play.skirmish_decisions();
+  };
+  const std::string steady_log = variance_of(static_cast<int>(bd::SkirmishPredict::Steady));
+  const std::string wild_log = variance_of(static_cast<int>(bd::SkirmishPredict::Wild));
+  CHECK(steady_log.find("decide=seek-regroup-check") == std::string::npos);
+  CHECK(steady_log.find("decide=seek-idle") == std::string::npos);
+  CHECK(wild_log.find("decide=seek-regroup-check") != std::string::npos);
+  CHECK(wild_log.find("decide=seek-idle") != std::string::npos);
+}
+
 } // namespace
 
 int TestSkirmish() {
   TestRecordsAndSlots();
   TestWinLoss();
   TestSeedAndCampaign();
+  TestCampaignPin();
+  TestSeek();
   return g_failed;
 }

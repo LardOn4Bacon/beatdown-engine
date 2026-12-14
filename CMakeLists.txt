@@ -338,7 +338,26 @@ add_test(NAME skirmish_menu
     menu
     ${CMAKE_SOURCE_DIR}/tests/menu_skirmish.txt
 )
-set_tests_properties(skirmish_spec skirmish_auto skirmish_seed skirmish_menu PROPERTIES
+add_test(NAME skirmish_seek
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/skirmish_run.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    seek
+)
+add_test(NAME skirmish_seek_seed
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/skirmish_run.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    seek-seed
+)
+add_test(NAME skirmish_menu_seed
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/skirmish_run.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    menu-seed
+    ${CMAKE_SOURCE_DIR}/tests/menu_skirmish_seed.txt
+)
+set_tests_properties(skirmish_spec skirmish_auto skirmish_seed skirmish_menu skirmish_seek skirmish_seek_seed skirmish_menu_seed PROPERTIES
   DEPENDS gen_fixtures
   ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
 )
