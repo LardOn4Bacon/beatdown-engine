@@ -19,6 +19,15 @@ struct Options {
   std::string script;
   std::string menu_script;
   std::string mission;
+  // Skirmish only. -1 means unset (every opponent slot the map occupies).
+  // 0 follows docs/rules/skirmish-setup.md and deletes gangs with no human.
+  bool skirmish_opponents_set = false;
+  int skirmish_opponents = -1;
+  bool skirmish_predict_set = false;
+  int skirmish_predict = 1;
+  bool ai_player = false;
+  bool seed_set = false;
+  uint32_t seed = 1;
   std::string music_dir;
   std::string movies_dir;
   std::string audio_test;

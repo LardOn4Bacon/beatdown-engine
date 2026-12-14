@@ -97,6 +97,10 @@ std::string FormatResult(const ObjectiveState& state);
 class MissionWatch {
  public:
   void Reset(const MissionMap& map, const std::string& path);
+  // docs/rules/skirmish-setup.md section 4. Rewrites must-kill when the map's
+  // eliminate flag was on, and remembers how many sides are in the match.
+  // sides < 2 is step 5 (the spec path with no second gang).
+  void UseSkirmish(int sides, const uint8_t must_kill[4], bool rewrite_must_kill);
   const std::string& load_log() const { return load_log_; }
   const MissionObjectives& objectives() const { return load_.objectives; }
   const ObjectiveState& state() const { return state_; }
@@ -111,6 +115,8 @@ class MissionWatch {
   std::string load_log_;
   int64_t prev_ms_ = 0;
   bool stepped_ = false;
+  bool skirmish_ = false;
+  int sides_ = 0;
 };
 
 // [SYSTEM] Campaign, default beatdown.cpg when the key is absent (cfg.md,

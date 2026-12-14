@@ -333,7 +333,22 @@ void MissionWatch::Reset(const MissionMap& map, const std::string& path) {
   state_ = {};
   prev_ms_ = 0;
   stepped_ = false;
+  skirmish_ = false;
+  sides_ = 0;
   load_log_ = FormatMissionLoad(load_, path);
+}
+
+void MissionWatch::UseSkirmish(int sides, const uint8_t must_kill[4], bool rewrite_must_kill) {
+  // docs/rules/skirmish-setup.md section 4. The local gang is never must-kill.
+  // Every other occupied gang is. Empty slots stay 0. Neutrals are not in the list.
+  skirmish_ = true;
+  sides_ = sides;
+  if (!rewrite_must_kill || must_kill == nullptr) {
+    return;
+  }
+  for (int gang = 0; gang < 4; ++gang) {
+    load_.objectives.wipe[gang] = must_kill[gang];
+  }
 }
 
 std::string MissionWatch::Step(const Roster& roster, int64_t prev_ms, int64_t now_ms) {
@@ -341,7 +356,15 @@ std::string MissionWatch::Step(const Roster& roster, int64_t prev_ms, int64_t no
     return {};
   }
   const bool periodic = prev_ms / kMissionCheckMs != now_ms / kMissionCheckMs && now_ms >= prev_ms;
-  const ObjectiveState next = EvaluateObjectives(load_.objectives, roster, state_, prev_ms, now_ms);
+  ObjectiveState next = EvaluateObjectives(load_.objectives, roster, state_, prev_ms, now_ms);
+  // Section 4 step 5, after step 2 (own gang wiped) and step 3 (eliminate).
+  // Fewer than 2 sides means the spec path deleted every other gang, so the
+  // local player wins on this same 4000 ms check. A mutual wipe is already a
+  // win from step 3, which runs inside EvaluateObjectives before this line.
+  if (skirmish_ && periodic && sides_ < 2) {
+    next.winner = kPlayerGang;
+    next.end = MissionEnd::Win;
+  }
   const bool ended = next.end != state_.end;
   state_ = next;
   prev_ms_ = now_ms;

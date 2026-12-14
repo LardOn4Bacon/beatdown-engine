@@ -1,0 +1,116 @@
+#pragma once
+
+#include "engine/mapfile.hpp"
+
+#include <array>
+#include <cstdint>
+#include <string>
+
+namespace bd {
+
+// docs/rules/skirmish-setup.md section 2. Record slots are fixed:
+// 0-31 gang 0, 32-63 gang 1, 64-95 gang 2, 96-127 gang 3, 128-215 gang 4.
+inline constexpr int kSkirmishGangSlots = 32;
+inline constexpr int kSkirmishGangs = 4;
+inline constexpr int kNeutralGang = 4;
+
+// Menu and --skirmish-predict. Higher is less like the campaign gang AI.
+// docs/engine/skirmish-ai.md. Not an original lobby option.
+enum class SkirmishPredict { Steady = 0, Mixed = 1, Wild = 2 };
+
+const char* SkirmishPredictName(int predict);
+
+// -1 opponents means every opponent slot the map occupies (gangs 1-3).
+// 0 is the spec path: delete every gang with no human. Fewer than 2 sides
+// ends the match (docs/rules/skirmish-setup.md section 4 step 5).
+// 1-3 keeps that many opponent gangs, lowest slot first, and deletes the rest.
+struct SkirmishRequest {
+  int opponents = -1;
+  int predict = static_cast<int>(SkirmishPredict::Mixed);
+  bool ai_player = false;
+  uint32_t seed = 1;
+};
+
+// Clock when --seed is omitted. Logged so the run can be repeated with --seed.
+uint32_t SkirmishSeedFromClock();
+
+struct SkirmishSetup {
+  bool active = false;
+  // True when computer gangs replace deleted humans. docs/engine/skirmish-ai.md.
+  bool deviation = false;
+  bool eliminate = false;
+  bool rewrite_must_kill = false;
+  bool zero_counters = false;
+  bool ai_player = false;
+  bool occupied[kSkirmishGangs]{};
+  bool computer[5]{};
+  uint8_t must_kill[kSkirmishGangs]{};
+  int sides = 0;
+  int opponents = 0;
+  int requested = 0;
+  int predict = static_cast<int>(SkirmishPredict::Mixed);
+  // -1 when that gang is not computer-run. Otherwise 0..100, higher is aggressive.
+  int personality[kSkirmishGangs]{};
+  int personality_roll[kSkirmishGangs]{};
+  uint32_t seed = 1;
+  // LCG state after the personality draws. The match stream continues from here.
+  uint32_t rng = 1;
+  std::string log;
+};
+
+// Living records in that gang's slot block. Section 2, not the owner byte.
+int SkirmishGangMembers(const MissionMap& map, int gang);
+int SkirmishOpponentSlots(const MissionMap& map);
+
+// docs/rules/skirmish-setup.md sections 3, 4 and 5, plus the deviation.
+SkirmishSetup PlanSkirmish(const MissionMap& map, const SkirmishRequest& request);
+
+// Non-original. Layered on docs/rules/ai.md section 3. Does nothing unless Arm
+// is called, and Arm is only called for a skirmish that has a computer gang.
+// Campaign ticks never enter these methods, so they do not draw random numbers
+// and do not change the campaign idle-pause generator.
+class SkirmishAiVariance {
+ public:
+  void Clear();
+  void Arm(const SkirmishSetup& setup);
+  bool active() const { return active_; }
+  const std::string& decisions() const { return decisions_; }
+  uint64_t decision_hash() const;
+
+  // Extra route wait, rolled once per visit. Defensive weights wait longer.
+  int IdleExtra(int slot, int gang, int waypoint);
+  // True while this idle stint's opening pause has not elapsed.
+  bool IdleGate(int slot, int gang, int64_t now_ms);
+  // Occasional re-pick. False keeps ai.md's first valid slot.
+  bool RepickNow(int slot, int gang);
+  int Choose(int count, int gang);
+  void NoteRepick(int slot, int gang, int from_slot, int to_slot);
+  // Jitter before an attack cycle or a regroup path. Combat ranges are not touched.
+  bool Delay(int slot, int gang, int64_t now_ms, bool attack);
+  bool Holding(int slot, int64_t now_ms) const;
+  // Next idle stint and the next engagement may roll again.
+  void Release(int slot);
+
+ private:
+  struct SlotVar {
+    int idle_extra_wp = -2;
+    int idle_extra = 0;
+    int64_t idle_until = 0;
+    bool idle_set = false;
+    int64_t hold_until = 0;
+    bool delay_armed = false;
+  };
+
+  int Rand();
+  int Weight(int gang) const;
+  void Note(const std::string& line);
+
+  bool active_ = false;
+  int predict_ = 1;
+  uint32_t rng_ = 1;
+  std::array<int, kSkirmishGangs> personality_{};
+  std::array<SlotVar, 128> slots_{};
+  std::string decisions_;
+};
+
+} // namespace bd

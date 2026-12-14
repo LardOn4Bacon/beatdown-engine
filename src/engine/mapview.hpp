@@ -7,6 +7,7 @@
 #include "engine/result.hpp"
 #include "engine/rle.hpp"
 #include "engine/play.hpp"
+#include "engine/skirmish.hpp"
 #include "engine/units.hpp"
 
 #include <cstdint>
@@ -150,6 +151,9 @@ struct MapSession {
   bool PlayDebugKill(int slot) { return play_.DebugKill(slot); }
   void LogPlay() const { play_.LogState(); }
   void SetDebugEvery(int ticks) { play_.SetDebugEvery(ticks); }
+  // docs/rules/skirmish-setup.md. Called after OpenPath for an mp mission.
+  void BeginSkirmish(const SkirmishSetup& setup) { play_.BeginSkirmish(setup); }
+  const std::string& skirmish_log() const { return play_.skirmish_log(); }
   int SelectedCount() const { return play_.selected_count(); }
   const Playfield& play() const { return play_; }
 

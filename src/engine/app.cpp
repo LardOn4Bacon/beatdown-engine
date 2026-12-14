@@ -540,13 +540,31 @@ int Run(const Options& options) {
   MissionWatch watch;
   bool watching = false;
   LogLines(shell.DrainLog());
-  auto arm_map = [&](const std::string& path, PlayKind kind, int mission, bool grade) {
+  auto arm_map = [&](const std::string& path, PlayKind kind, int mission, bool grade, int opponents, int predict) {
     shell.Arm(kind, mission, path);
     watching = false;
     if (grade) {
       watch.Reset(maps.renderer().map(), path);
       LogLines(watch.load_log());
       watching = true;
+      if (kind == PlayKind::Skirmish) {
+        // docs/rules/skirmish-setup.md sections 3-5. Computer opponents are the
+        // deviation in docs/engine/skirmish-ai.md. --seed fixes the session seed;
+        // otherwise it comes from the clock and is logged.
+        SkirmishRequest req;
+        req.opponents = options.skirmish_opponents_set ? options.skirmish_opponents : opponents;
+        req.predict = options.skirmish_predict_set ? options.skirmish_predict : predict;
+        req.ai_player = options.ai_player;
+        req.seed = options.seed_set ? options.seed : SkirmishSeedFromClock();
+        const SkirmishSetup setup = PlanSkirmish(maps.renderer().map(), req);
+        maps.BeginSkirmish(setup);
+        watch.UseSkirmish(setup.sides, setup.must_kill, setup.rewrite_must_kill);
+        LogLines(setup.log);
+        Log("skirmish seed=" + std::to_string(setup.seed));
+      } else if (options.skirmish_opponents_set || options.skirmish_predict_set || options.ai_player ||
+                 options.seed_set) {
+        Log("skirmish options ignored: not an mp map");
+      }
     }
     if (options.debug_every > 0) {
       maps.SetDebugEvery(options.debug_every);
@@ -561,7 +579,7 @@ int Run(const Options& options) {
       Log(map_error);
       return 1;
     }
-    arm_map(options.map, PlayKind::Direct, 0, false);
+    arm_map(options.map, PlayKind::Direct, 0, false, -1, 1);
   }
   if (!options.mission.empty()) {
     if (payload.empty()) {
@@ -585,7 +603,7 @@ int Run(const Options& options) {
                               ? PlayKind::Campaign
                               : (mission.multiplayer ? PlayKind::Skirmish : PlayKind::Direct);
     const int number = kind == PlayKind::Campaign ? mission.mission : 0;
-    arm_map(mission.path, kind, number, true);
+    arm_map(mission.path, kind, number, true, -1, 1);
   }
   if (options.viewer || maps.active) {
     shell.screen = ShellScreen::Hidden;
@@ -1027,7 +1045,7 @@ int Run(const Options& options) {
                                   ? PlayKind::Campaign
                                   : (command.multiplayer ? PlayKind::Skirmish : shell.kind());
         const int number = kind == PlayKind::Campaign ? command.mission : 0;
-        arm_map(command.path, kind, number, true);
+        arm_map(command.path, kind, number, true, command.opponents, command.predict);
         shell.OnStarted();
       }
       LogLines(shell.DrainLog());

@@ -863,7 +863,8 @@ std::string MapSession::OpenPath(const std::string& map_path, int view_w, int vi
   active = true;
   listing = false;
   // cpg.md: mp*.map (including mpdthbowl.map) is multiplayer, not a campaign
-  // mission. Nothing sets gang +0x2c there, so rivals are not computer-run.
+  // mission. OpenPath does not set gang +0x2c. A skirmish mission calls
+  // BeginSkirmish afterwards (docs/rules/skirmish-setup.md section 5).
   std::string base = std::filesystem::path(map_path).filename().string();
   for (char& ch : base) {
     ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
