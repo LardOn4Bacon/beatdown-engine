@@ -40,6 +40,7 @@ void PrintUsage() {
       << "          --data DIR --mission maps/mpX.map --skirmish-opponents N --seed S --headless --sim-ticks T\n"
       << "          --data DIR --mission maps/mpX.map --ai-player --seed S --headless --sim-ticks T\n"
       << "          --data DIR --menu-script FILE --headless\n"
+      << "          --data DIR --menu-script FILE --seed S --skirmish-opponents N --headless --sim-ticks T\n"
       << "          --audio-test OUT.wav\n"
       << "          --video-test NAME --frames N --screenshot OUT.png\n";
 }
@@ -340,9 +341,18 @@ int main(int argc, char** argv) {
     PrintUsage();
     return 2;
   }
-  if ((options.camera_set || options.sim_set || options.debug_every > 0) && options.map.empty() &&
-      options.mission.empty()) {
-    bd::Log("--camera, --sim-ticks, and --debug-log require --map or --mission");
+  if (options.camera_set && options.map.empty() && options.mission.empty()) {
+    bd::Log("--camera requires --map or --mission");
+    PrintUsage();
+    return 2;
+  }
+  if (options.debug_every > 0 && options.map.empty() && options.mission.empty()) {
+    bd::Log("--debug-log requires --map or --mission");
+    PrintUsage();
+    return 2;
+  }
+  if (options.sim_set && options.map.empty() && options.mission.empty() && options.menu_script.empty()) {
+    bd::Log("--sim-ticks requires --map, --mission, or --menu-script");
     PrintUsage();
     return 2;
   }
@@ -352,8 +362,8 @@ int main(int argc, char** argv) {
     return 2;
   }
   if ((options.skirmish_opponents_set || options.skirmish_predict_set || options.ai_player || options.seed_set) &&
-      options.mission.empty()) {
-    bd::Log("--skirmish-opponents, --skirmish-predict, --seed, and --ai-player require --mission");
+      options.mission.empty() && options.menu_script.empty()) {
+    bd::Log("--skirmish-opponents, --skirmish-predict, --seed, and --ai-player require --mission or --menu-script");
     PrintUsage();
     return 2;
   }

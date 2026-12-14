@@ -425,6 +425,184 @@ void SkirmishAiVariance::Release(int slot) {
   row.idle_extra_wp = -2;
   row.delay_armed = false;
   row.hold_until = 0;
+  // The opening hold stays. A fight that ends on the start cell must not
+  // restart it, and a member who has already left does not walk home to wait.
+  // The next seek can idle and regroup once more. docs/engine/skirmish-ai.md.
+  row.seek_idled = false;
+  row.seek_regrouped = false;
+  row.seek_next = 0;
+}
+
+bool SkirmishAiVariance::SeekDue(int slot, int64_t now_ms, bool enemy_close, bool numbers_dropped) const {
+  if (!active_ || slot < 0 || slot >= static_cast<int>(slots_.size())) {
+    return false;
+  }
+  const SlotVar& row = slots_[static_cast<size_t>(slot)];
+  if (now_ms >= row.seek_next) {
+    return true;
+  }
+  // A defensive hold ends early when an enemy closes in or the gang loses someone.
+  return (enemy_close || numbers_dropped) && row.seek_hold_set && row.seek_next == row.seek_hold_until &&
+         now_ms < row.seek_hold_until;
+}
+
+bool SkirmishAiVariance::NearStart(int slot, int cell_x, int cell_y) {
+  if (!active_ || slot < 0 || slot >= static_cast<int>(slots_.size())) {
+    return false;
+  }
+  SlotVar& row = slots_[static_cast<size_t>(slot)];
+  if (!row.start_set) {
+    row.start_set = true;
+    row.start_x = cell_x;
+    row.start_y = cell_y;
+  }
+  const int dx = cell_x - row.start_x;
+  const int dy = cell_y - row.start_y;
+  // Three cells. Still "near the start" for the defensive hold.
+  return dx * dx + dy * dy <= 9;
+}
+
+int SkirmishAiVariance::SeekCadence() const {
+  // Steady re-checks often and directly. Wild waits longer between re-paths.
+  return 512 + predict_ * 384;
+}
+
+int SkirmishAiVariance::SeekHoldMs(int gang) {
+  const int weight = Weight(gang);
+  const int scale = predict_ + 1;
+  int base = 0;
+  if (weight >= 50) {
+    // Aggressive. Weight 100 waits 0. Weight 50 waits 400 ms on steady, 1200 on wild.
+    base = (100 - weight) * 8 * scale;
+  } else {
+    // Defensive. Weight 0 waits 4800 ms on steady and is capped at 8000 on wild.
+    base = (100 - weight) * 48 * scale;
+  }
+  const int roll = Rand() % (120 * scale + 1);
+  int ms = base + roll;
+  if (weight >= 50 && ms > 900 * scale) {
+    ms = 900 * scale;
+  }
+  if (ms > 8000) {
+    ms = 8000;
+  }
+  return ms;
+}
+
+SkirmishAiVariance::SeekPlan SkirmishAiVariance::PlanSeek(int slot, int gang, int64_t now_ms, bool near_start,
+                                                         bool enemy_close, bool numbers_dropped, int candidates,
+                                                         bool can_regroup) {
+  SeekPlan plan;
+  if (!active_ || slot < 0 || slot >= static_cast<int>(slots_.size())) {
+    return plan;
+  }
+  SlotVar& row = slots_[static_cast<size_t>(slot)];
+  const int weight = Weight(gang);
+  if (!row.seek_hold_set) {
+    row.seek_hold_set = true;
+    int ms = 0;
+    // Only a gang still on its start cell, with no one close and no losses, holds.
+    if (near_start && !enemy_close && !numbers_dropped) {
+      ms = SeekHoldMs(gang);
+    }
+    row.seek_hold_until = now_ms + ms;
+    Note("skirmish-ai slot=" + std::to_string(slot) + " gang=" + std::to_string(gang) +
+         " decide=seek-hold ms=" + std::to_string(ms) + " weight=" + std::to_string(weight));
+    if (ms >= 16) {
+      row.seek_next = row.seek_hold_until;
+      return plan;
+    }
+  } else if (near_start && !enemy_close && !numbers_dropped && now_ms < row.seek_hold_until) {
+    row.seek_next = row.seek_hold_until;
+    return plan;
+  }
+
+  // Steady does not roll an idle, a regroup, or a re-pick. It walks at the nearest enemy.
+  if (!row.seek_idled && predict_ > static_cast<int>(SkirmishPredict::Steady)) {
+    row.seek_idled = true;
+    const int roll = Rand() % 100;
+    int chance = predict_ == static_cast<int>(SkirmishPredict::Mixed) ? 30 : 62;
+    if (weight < 50) {
+      chance += 15;
+    }
+    if (chance > 90) {
+      chance = 90;
+    }
+    int ms = 0;
+    if (roll < chance) {
+      const int band = (predict_ + 1) * (weight < 50 ? 480 : 160);
+      ms = Rand() % (band + 1);
+      if (ms > 1800) {
+        ms = 1800;
+      }
+    }
+    Note("skirmish-ai slot=" + std::to_string(slot) + " gang=" + std::to_string(gang) +
+         " decide=seek-idle roll=" + std::to_string(roll) + " chance=" + std::to_string(chance) +
+         " ms=" + std::to_string(ms) + " weight=" + std::to_string(weight));
+    if (ms >= 16) {
+      row.seek_next = now_ms + ms;
+      return plan;
+    }
+  }
+
+  if (can_regroup && !row.seek_regrouped && predict_ > static_cast<int>(SkirmishPredict::Steady)) {
+    const int roll = Rand() % 100;
+    int chance = predict_ == static_cast<int>(SkirmishPredict::Mixed) ? 10 : 34;
+    if (weight >= 60) {
+      chance /= 2;
+    }
+    if (weight < 40) {
+      chance += 8;
+    }
+    Note("skirmish-ai slot=" + std::to_string(slot) + " gang=" + std::to_string(gang) +
+         " decide=seek-regroup-check roll=" + std::to_string(roll) + " chance=" + std::to_string(chance) +
+         " weight=" + std::to_string(weight));
+    if (roll < chance) {
+      row.seek_regrouped = true;
+      row.seek_next = now_ms + SeekCadence();
+      plan.act = SeekPlan::Act::Regroup;
+      return plan;
+    }
+  }
+
+  plan.act = SeekPlan::Act::Hunt;
+  plan.enemy_index = 0;
+  if (candidates > 1 && predict_ > static_cast<int>(SkirmishPredict::Steady)) {
+    const int roll = Rand() % 100;
+    int chance = predict_ == static_cast<int>(SkirmishPredict::Mixed) ? 16 : 40;
+    if (weight < 50) {
+      chance += 10;
+    }
+    if (weight >= 75) {
+      chance -= 8;
+    }
+    if (chance < 0) {
+      chance = 0;
+    }
+    if (roll < chance) {
+      int span = predict_ == static_cast<int>(SkirmishPredict::Wild) && candidates > 2 ? 3 : 2;
+      if (span > candidates) {
+        span = candidates;
+      }
+      plan.enemy_index = span <= 2 ? 1 : 1 + (Rand() % (span - 1));
+    }
+    Note("skirmish-ai slot=" + std::to_string(slot) + " gang=" + std::to_string(gang) +
+         " decide=seek-repick-check roll=" + std::to_string(roll) + " chance=" + std::to_string(chance) +
+         " index=" + std::to_string(plan.enemy_index) + " weight=" + std::to_string(weight));
+  }
+  row.seek_next = now_ms + SeekCadence();
+  return plan;
+}
+
+void SkirmishAiVariance::NoteSeek(int slot, int gang, const std::string& rest) {
+  Note("skirmish-ai slot=" + std::to_string(slot) + " gang=" + std::to_string(gang) + " " + rest);
+}
+
+void SkirmishAiVariance::SeekAgain(int slot, int64_t when_ms) {
+  if (slot < 0 || slot >= static_cast<int>(slots_.size())) {
+    return;
+  }
+  slots_[static_cast<size_t>(slot)].seek_next = when_ms;
 }
 
 } // namespace bd

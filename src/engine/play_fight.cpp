@@ -89,6 +89,21 @@ int RecruitPrice(int type) {
 
 constexpr int kDx8[8] = {-1, 0, 1, 1, 1, 0, -1, -1};
 constexpr int kDy8[8] = {-1, -1, -1, 0, 1, 1, 1, 0};
+
+// A* g cost of a found route. A miss is more expensive than any real path.
+// pathing.md: straight 2, diagonal 4. Used only by the skirmish seek.
+int RouteCost(const Route& route) {
+  if (!route.reached) {
+    return 1000000000;
+  }
+  int cost = 0;
+  for (size_t i = 1; i < route.cells.size(); ++i) {
+    const int dx = std::abs(route.cells[i].x - route.cells[i - 1].x);
+    const int dy = std::abs(route.cells[i].y - route.cells[i - 1].y);
+    cost += (dx != 0 && dy != 0) ? kDiagonalCost : kStraightCost;
+  }
+  return cost;
+}
 constexpr int kFaceDx[8] = {1, 1, 0, -1, -1, -1, 0, 1};
 constexpr int kFaceDy[8] = {0, 1, 1, 1, 0, -1, -1, -1};
 
@@ -1324,8 +1339,195 @@ void Playfield::GangAI(int slot) {
     FlushVariance();
     return;
   }
+  // No route on an mp map, and the scan found nobody. Campaign variance is
+  // inactive, so this is not taken and FollowRoute runs as before.
+  if (VarianceUnit(slot) && actor.wp_count <= 0) {
+    SeekEnemy(slot);
+    FlushVariance();
+    return;
+  }
   FollowRoute(slot);
   FlushVariance();
+}
+
+void Playfield::SeekEnemy(int slot) {
+  if (!VarianceUnit(slot)) {
+    return;
+  }
+  Actor& actor = actors_[static_cast<size_t>(slot)];
+  if (actor.order != 0 || actor.attacking) {
+    return;
+  }
+  const int gang = actor.owner;
+  if (gang < 0 || gang >= kSkirmishGangs) {
+    return;
+  }
+  const bool moving = actor.stepping || !actor.path.empty() || actor.waiting;
+  // Keep the current path until the cadence. A hold that is not moving still
+  // looks, so an enemy walking into range can wake it.
+  if (moving && !variance_.SeekDue(slot, now_, false, false)) {
+    return;
+  }
+  const int ax = actor.world_x / kUnitSubcell;
+  const int ay = actor.world_y / kUnitSubcell;
+  const bool near_start = variance_.NearStart(slot, ax, ay);
+
+  struct Foe {
+    int slot = -1;
+    int dist2 = 0;
+    int gang = 0;
+  };
+  std::array<Foe, 128> foes{};
+  int foe_count = 0;
+  int nearest = -1;
+  int nearest_d = 0;
+  for (int i = 0; i < 128; ++i) {
+    if (i == slot) {
+      continue;
+    }
+    const Actor& other = actors_[static_cast<size_t>(i)];
+    if (!Alive(other) || other.owner == actor.owner || !GangMember(i)) {
+      continue;
+    }
+    if (other.owner < 0 || other.owner >= kSkirmishGangs) {
+      continue;
+    }
+    const int dist = Euclid2(actor.world_x, actor.world_y, other.world_x, other.world_y);
+    foes[static_cast<size_t>(foe_count)] = Foe{i, dist, other.owner};
+    ++foe_count;
+    if (nearest < 0 || dist < nearest_d || (dist == nearest_d && i < nearest)) {
+      nearest = i;
+      nearest_d = dist;
+    }
+  }
+  if (foe_count == 0 || nearest < 0) {
+    return;
+  }
+  const bool enemy_close = WithinPx(actor, actors_[static_cast<size_t>(nearest)], kSeekClosePx);
+  const Gang& block = gangs_[static_cast<size_t>(gang)];
+  const bool dropped = block.alive < block.ever;
+  if (!variance_.SeekDue(slot, now_, enemy_close, dropped)) {
+    return;
+  }
+  std::sort(foes.begin(), foes.begin() + foe_count, [](const Foe& a, const Foe& b) {
+    if (a.dist2 != b.dist2) {
+      return a.dist2 < b.dist2;
+    }
+    return a.slot < b.slot;
+  });
+
+  int mates = 0;
+  const int begin = gang * kSkirmishGangSlots;
+  for (int i = begin; i < begin + kSkirmishGangSlots && i < 128; ++i) {
+    if (i == slot) {
+      continue;
+    }
+    const Actor& mate = actors_[static_cast<size_t>(i)];
+    if (Alive(mate) && mate.owner == gang) {
+      ++mates;
+    }
+  }
+
+  auto centroid = [&](int which, int& cx, int& cy) {
+    int sx = 0;
+    int sy = 0;
+    int count = 0;
+    const int block_begin = which * kSkirmishGangSlots;
+    for (int i = block_begin; i < block_begin + kSkirmishGangSlots && i < 128; ++i) {
+      const Actor& member = actors_[static_cast<size_t>(i)];
+      if (!Alive(member) || member.owner != which) {
+        continue;
+      }
+      sx += member.world_x / kUnitSubcell;
+      sy += member.world_y / kUnitSubcell;
+      ++count;
+    }
+    if (count <= 0 || width_ <= 0 || height_ <= 0) {
+      cx = ax;
+      cy = ay;
+      return;
+    }
+    cx = sx / count;
+    cy = sy / count;
+    if (cx < 0) {
+      cx = 0;
+    }
+    if (cy < 0) {
+      cy = 0;
+    }
+    if (cx >= width_) {
+      cx = width_ - 1;
+    }
+    if (cy >= height_) {
+      cy = height_ - 1;
+    }
+  };
+
+  const SkirmishAiVariance::SeekPlan plan =
+      variance_.PlanSeek(slot, gang, now_, near_start, enemy_close, dropped, foe_count, mates >= 1);
+  if (plan.act == SkirmishAiVariance::SeekPlan::Act::Wait) {
+    return;
+  }
+  if (plan.act == SkirmishAiVariance::SeekPlan::Act::Regroup) {
+    int cx = ax;
+    int cy = ay;
+    centroid(gang, cx, cy);
+    const bool walked = PathToward(slot, cx, cy);
+    variance_.NoteSeek(slot, gang, "decide=seek regroup cell=" + std::to_string(cx) + "," + std::to_string(cy) +
+                                      " walked=" + (walked ? "1" : "0"));
+    if (!walked) {
+      variance_.SeekAgain(slot, now_ + 240);
+    }
+    return;
+  }
+
+  int index = plan.enemy_index;
+  if (index < 0 || index >= foe_count) {
+    index = 0;
+  }
+  const Foe& foe = foes[static_cast<size_t>(index)];
+  if (index != 0) {
+    variance_.NoteSeek(slot, gang,
+                       "decide=seek repick from=" + std::to_string(foes[0].slot) + " to=" + std::to_string(foe.slot));
+  }
+  const Actor& enemy = actors_[static_cast<size_t>(foe.slot)];
+  const int mx = enemy.world_x / kUnitSubcell;
+  const int my = enemy.world_y / kUnitSubcell;
+  int cx = mx;
+  int cy = my;
+  centroid(foe.gang, cx, cy);
+  const int member_cost = RouteCost(Search(slot, ax, ay, mx, my));
+  int centroid_cost = member_cost;
+  if (cx != mx || cy != my) {
+    centroid_cost = RouteCost(Search(slot, ax, ay, cx, cy));
+  }
+  int dest_x = mx;
+  int dest_y = my;
+  const char* via = "member";
+  if (centroid_cost < member_cost) {
+    dest_x = cx;
+    dest_y = cy;
+    via = "centroid";
+  }
+  bool walked = PathToward(slot, dest_x, dest_y);
+  if (!walked && (dest_x != mx || dest_y != my)) {
+    walked = PathToward(slot, mx, my);
+    dest_x = mx;
+    dest_y = my;
+    via = "member";
+  } else if (!walked && (cx != mx || cy != my)) {
+    walked = PathToward(slot, cx, cy);
+    dest_x = cx;
+    dest_y = cy;
+    via = "centroid";
+  }
+  variance_.NoteSeek(slot, gang,
+                     "decide=seek hunt enemy=" + std::to_string(foe.slot) + " cell=" + std::to_string(dest_x) + "," +
+                         std::to_string(dest_y) + " via=" + via + " member-cost=" + std::to_string(member_cost) +
+                         " centroid-cost=" + std::to_string(centroid_cost) + " walked=" + (walked ? "1" : "0"));
+  if (!walked) {
+    variance_.SeekAgain(slot, now_ + 240);
+  }
 }
 
 void Playfield::CopAI(int slot) {

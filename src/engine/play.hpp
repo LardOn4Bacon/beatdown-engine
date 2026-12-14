@@ -404,6 +404,9 @@ class Playfield {
   bool PathToward(int slot, int cell_x, int cell_y);
   void CloseIn(int slot);
   void GangAI(int slot);
+  // Skirmish-only. No order and no 350 px target: walk toward an enemy.
+  // docs/engine/skirmish-ai.md. Campaign gangs do not call it.
+  void SeekEnemy(int slot);
   // True only for a skirmish computer gang. Campaign gangs leave this false.
   bool VarianceUnit(int slot) const;
   void FlushVariance();

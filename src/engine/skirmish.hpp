@@ -18,6 +18,11 @@ inline constexpr int kNeutralGang = 4;
 // docs/engine/skirmish-ai.md. Not an original lobby option.
 enum class SkirmishPredict { Steady = 0, Mixed = 1, Wild = 2 };
 
+// Defensive gangs hold near their start until an enemy is this close.
+// It is outside the 350 px scan, so the hold ends by walking, and the scan
+// takes over once that range is reached. docs/engine/skirmish-ai.md.
+inline constexpr int kSeekClosePx = 420;
+
 const char* SkirmishPredictName(int predict);
 
 // -1 opponents means every opponent slot the map occupies (gangs 1-3).
@@ -85,6 +90,21 @@ class SkirmishAiVariance {
   bool RepickNow(int slot, int gang);
   int Choose(int count, int gang);
   void NoteRepick(int slot, int gang, int from_slot, int to_slot);
+  // Seek is the skirmish-only step in docs/engine/skirmish-ai.md. It runs when
+  // the 350 px scan found nobody and the member has no route. Campaign ticks
+  // never call these.
+  bool SeekDue(int slot, int64_t now_ms, bool enemy_close, bool numbers_dropped) const;
+  bool NearStart(int slot, int cell_x, int cell_y);
+  struct SeekPlan {
+    enum class Act { Wait, Regroup, Hunt } act = Act::Wait;
+    // Index into the nearest-first enemy list. 0 is the nearest.
+    int enemy_index = 0;
+  };
+  SeekPlan PlanSeek(int slot, int gang, int64_t now_ms, bool near_start, bool enemy_close, bool numbers_dropped,
+                    int candidates, bool can_regroup);
+  void NoteSeek(int slot, int gang, const std::string& rest);
+  // A path that did not start. Look again sooner than the hunt cadence.
+  void SeekAgain(int slot, int64_t when_ms);
   // Jitter before an attack cycle or a regroup path. Combat ranges are not touched.
   bool Delay(int slot, int gang, int64_t now_ms, bool attack);
   bool Holding(int slot, int64_t now_ms) const;
@@ -99,10 +119,20 @@ class SkirmishAiVariance {
     bool idle_set = false;
     int64_t hold_until = 0;
     bool delay_armed = false;
+    bool start_set = false;
+    int start_x = 0;
+    int start_y = 0;
+    bool seek_hold_set = false;
+    int64_t seek_hold_until = 0;
+    int64_t seek_next = 0;
+    bool seek_regrouped = false;
+    bool seek_idled = false;
   };
 
   int Rand();
   int Weight(int gang) const;
+  int SeekHoldMs(int gang);
+  int SeekCadence() const;
   void Note(const std::string& line);
 
   bool active_ = false;
