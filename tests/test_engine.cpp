@@ -32,20 +32,30 @@ std::string ReadFile(const std::string& path) {
   return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
-void TestScale() {
-  const bd::ScaleResult hd = bd::IntegerScale(1920, 1080, 640, 480);
-  CHECK(hd.scale == 2);
-  CHECK(hd.w == 1280);
-  CHECK(hd.h == 960);
-  CHECK(hd.x == 320);
-  CHECK(hd.y == 60);
+void ExpectScale(int drawable_w, int drawable_h, int base_w, int base_h, int want) {
+  const bd::ScaleResult got = bd::IntegerScale(drawable_w, drawable_h, base_w, base_h);
+  CHECK(got.scale == want);
+  CHECK(got.w == base_w * want);
+  CHECK(got.h == base_h * want);
+  CHECK(got.x == (drawable_w - got.w) / 2);
+  CHECK(got.y == (drawable_h - got.h) / 2);
+  CHECK(got.x >= 0);
+  CHECK(got.y >= 0);
+  CHECK(got.x + got.w <= drawable_w);
+  CHECK(got.y + got.h <= drawable_h);
+}
 
-  const bd::ScaleResult svga = bd::IntegerScale(1920, 1080, 800, 600);
-  CHECK(svga.scale == 1);
-  CHECK(svga.w == 800);
-  CHECK(svga.h == 600);
-  CHECK(svga.x == 560);
-  CHECK(svga.y == 240);
+void TestScale() {
+  // Physical 1080p. 640x480 fits at 2x (1280x960). 800x600 fits at 1x.
+  ExpectScale(1920, 1080, 640, 480, 2);
+  ExpectScale(1920, 1080, 800, 600, 1);
+  // The logical desktop KDE reports at 1.5x. Using it instead of the drawable
+  // is what produced a 1x image on the 1080p panel.
+  ExpectScale(1280, 720, 640, 480, 1);
+  ExpectScale(2560, 1080, 800, 600, 1);
+  ExpectScale(3840, 2160, 640, 480, 4);
+  ExpectScale(2560, 1440, 640, 480, 3);
+  ExpectScale(1280, 720, 800, 600, 1);
 
   const bd::ScaleResult exact = bd::IntegerScale(640, 480, 640, 480);
   CHECK(exact.scale == 1);
@@ -63,6 +73,46 @@ void TestScale() {
   CHECK(one.x == (1920 - 640) / 2);
   const bd::ScaleResult asked = bd::ScaleForMode(1920, 1080, 640, 480, 3);
   CHECK(asked.scale == 2);
+  const bd::ScaleResult uhd = bd::ScaleForMode(3840, 2160, 640, 480, 4);
+  CHECK(uhd.scale == 4);
+  CHECK(uhd.w == 2560);
+  CHECK(uhd.h == 1920);
+  const bd::ScaleResult clamped = bd::ScaleForMode(3840, 2160, 640, 480, 9);
+  CHECK(clamped.scale == 4);
+
+  // 1.5x: window is 1280x720, drawable is 1920x1080. The mouse is in window
+  // coordinates. The controller cursor is in logical pixels. Both go through
+  // the same transform, so the center of the window is the center of the view.
+  bd::ViewTransform hidpi;
+  hidpi.window_w = 1280;
+  hidpi.window_h = 720;
+  hidpi.drawable_w = 1920;
+  hidpi.drawable_h = 1080;
+  hidpi.dest = bd::IntegerScale(1920, 1080, 640, 480);
+  CHECK(hidpi.dest.scale == 2);
+  const bd::LogicalPoint center = bd::WindowToLogical(640.f, 360.f, hidpi);
+  CHECK(std::fabs(center.x - 320.f) < 1e-3f);
+  CHECK(std::fabs(center.y - 240.f) < 1e-3f);
+  const bd::LogicalPoint back = bd::LogicalToWindow(center.x, center.y, hidpi);
+  CHECK(std::fabs(back.x - 640.f) < 1e-2f);
+  CHECK(std::fabs(back.y - 360.f) < 1e-2f);
+  const bd::LogicalPoint stick = bd::LogicalToWindow(100.f, 80.f, hidpi);
+  const bd::LogicalPoint mouse = bd::WindowToLogical(stick.x, stick.y, hidpi);
+  CHECK(std::fabs(mouse.x - 100.f) < 1e-2f);
+  CHECK(std::fabs(mouse.y - 80.f) < 1e-2f);
+  const bd::LogicalPoint bar = bd::WindowToLogical(0.f, 0.f, hidpi);
+  CHECK(bar.x < 0.f);
+  CHECK(bar.y < 0.f);
+
+  bd::ViewTransform same;
+  same.window_w = 1920;
+  same.window_h = 1080;
+  same.drawable_w = 1920;
+  same.drawable_h = 1080;
+  same.dest = bd::IntegerScale(1920, 1080, 640, 480);
+  const bd::LogicalPoint pixel = bd::WindowToLogical(320.f + 20.f, 60.f + 40.f, same);
+  CHECK(std::fabs(pixel.x - 10.f) < 1e-3f);
+  CHECK(std::fabs(pixel.y - 20.f) < 1e-3f);
 }
 
 void TestCursor() {

@@ -14,7 +14,7 @@ ctest --test-dir build --output-on-failure
 ./build/beatdown --viewer --windowed --data /path/to/Beatdown
 ```
 
-`--base` is `640x480` (default) or `800x600`. Fullscreen desktop is the default. `--windowed` opens a 2x window. The frame is drawn at the base resolution and integer-scaled with nearest filtering, centered, with black bars. On a 1920x1080 display, 640x480 is 2x (1280x960).
+`--base` is `640x480` (default) or `800x600`. Fullscreen desktop is the default. `--windowed` opens a 2x window. `--scale N` (or `BEATDOWN_SCALE`) overrides the saved scale for this run: `fit` or `0` is the largest integer that fits, and a positive N is that factor clamped so the frame still fits. The frame is drawn at the base resolution and integer-scaled with nearest filtering, centered, with black bars. The scale uses the physical drawable (`SDL_WINDOW_ALLOW_HIGHDPI`, `SDL_GetRendererOutputSize` / `SDL_GL_GetDrawableSize`), not the logical desktop a fractional-scale compositor reports. On a 1920x1080 drawable, 640x480 is 2x (1280x960). A KDE 1.5x desktop that reports 1280x720 still draws that 2x image. The log line includes the window size, the drawable size, and the scale.
 
 SDL2 is found with `find_package`, then pkg-config.
 
@@ -50,7 +50,7 @@ Rear buttons: [DEVICE.md](DEVICE.md).
 ## Command line
 
 ```text
-beatdown [--data DIR] [--windowed] [--headless] [--frames N]
+beatdown [--data DIR] [--windowed] [--scale N|fit] [--headless] [--frames N]
          [--screenshot FILE] [--base 640x480|800x600] [--bindings FILE]
          [--viewer] [--sprite PATH] [--frame N] [--sheet FILE]
          [--map PATH] [--camera X,Y] [--overview FILE] [--overview-scale N]
@@ -126,11 +126,12 @@ The Fedora aarch64 archive and the x86_64 archive both contain `launch-beatdown.
 Bring your own files from a BIN/CUE of a Beatdown disc you legally own. The script only reads the image. From the extracted bundle:
 
 ```bash
-sudo dnf install bchunk unshield 7zip flac
 ./setup-from-disc.sh /path/to/BEATDOWN.cue
 ```
 
-`flac` is optional. Without a flac encoder the CD audio stays wav, about twice the size. `7zip` reads the data track. `genisoimage` works in its place (`isoinfo` is the reader). `bsdtar` lists this disc as empty because the Joliet table is malformed, so it cannot be the only ISO tool. On an immutable image, install the same packages with `rpm-ostree install`, or run the script from a toolbox that has them.
+The script splits the BIN/CUE itself (python3, which Fedora already has). `bchunk` is not required. `flac` is optional: `ffmpeg` is the fallback, and without either encoder the CD audio stays wav. The data track is read with a current `7zz`/`7z` when that can see `DATA1.CAB`, otherwise with `isoinfo` from `genisoimage`. Fedora 42, including the toolbox image, has no `7zip` package, and `p7zip`'s `7za` 16.02 cannot open this disc. `bsdtar` lists this disc as empty because the Joliet table is malformed, so it cannot be the only ISO tool.
+
+On atomic Armada the host is read-only (`rpm-ostree` is not usable). If `unshield` is missing and `toolbox` is installed, the script creates a Fedora toolbox named `beatdown-setup` and runs `sudo dnf install -y unshield flac genisoimage` inside it (sudo there does not ask for a password), then unpacks the cabinet in that container. `--no-toolbox` skips that and prints the same install command. Details are in [packaging/README.md](../packaging/README.md).
 
 Files land in `${XDG_DATA_HOME:-~/.local/share}/beatdown/game`: `data/` from the InstallShield "Program Executable Files" group in `DATA1.CAB`, `music/` as `trackNN.flac` (or `.wav`) for audio tracks 2-15, and `movies/` from `VIDIWELL/*.SMK`. A second argument replaces that directory. The split image is written there too, so leave about 1 GB free for the temp files and the install. The script writes `beatdown.conf` next to `launch-beatdown.sh` and installs a desktop launcher. Re-running skips a step that already finished for this image.
 

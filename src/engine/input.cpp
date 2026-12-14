@@ -144,7 +144,19 @@ Input::~Input() {
 
 void Input::SetCursorEnabled(bool enabled) { cursor_enabled_ = enabled; }
 
-void Input::SetViewport(const ScaleResult& viewport) { viewport_ = viewport; }
+void Input::SetView(const ViewTransform& view) { view_ = view; }
+
+void Input::ApplyPointer(int x, int y) {
+  // The stick cursor already lives in logical pixels. Mouse events arrive in
+  // window coordinates, so they go through the same transform the stick's
+  // logical position uses in reverse (LogicalToWindow).
+  if (view_.dest.scale <= 0 || view_.dest.w <= 0 || view_.dest.h <= 0) {
+    return;
+  }
+  const LogicalPoint logical = WindowToLogical(static_cast<float>(x), static_cast<float>(y), view_);
+  cursor_.x = std::clamp(logical.x, cursor_.min_x, cursor_.max_x);
+  cursor_.y = std::clamp(logical.y, cursor_.min_y, cursor_.max_y);
+}
 
 void Input::SetScriptPad(const ScriptPad& pad) { script_ = pad; }
 
@@ -242,13 +254,12 @@ void Input::HandleEvent(const SDL_Event& event) {
     RemoveInstance(event.cdevice.which);
     return;
   }
-  if (event.type == SDL_MOUSEMOTION && viewport_.scale > 0 && viewport_.w > 0 && viewport_.h > 0) {
-    const float lx = (static_cast<float>(event.motion.x) - static_cast<float>(viewport_.x)) /
-                     static_cast<float>(viewport_.scale);
-    const float ly = (static_cast<float>(event.motion.y) - static_cast<float>(viewport_.y)) /
-                     static_cast<float>(viewport_.scale);
-    cursor_.x = std::clamp(lx, cursor_.min_x, cursor_.max_x);
-    cursor_.y = std::clamp(ly, cursor_.min_y, cursor_.max_y);
+  if (event.type == SDL_MOUSEMOTION) {
+    ApplyPointer(event.motion.x, event.motion.y);
+    return;
+  }
+  if (event.type == SDL_MOUSEBUTTONDOWN || event.type == SDL_MOUSEBUTTONUP) {
+    ApplyPointer(event.button.x, event.button.y);
   }
 }
 

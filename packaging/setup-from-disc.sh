@@ -15,8 +15,21 @@
 #   movies/  the Smacker intros from the disc's VIDIWELL folder
 # and a beatdown.conf next to launch-beatdown.sh pointing at those three.
 #
-# Needs (Fedora): sudo dnf install bchunk unshield 7zip flac
-# (flac is optional; without it music stays wav, about twice the size.)
+# Needs: python3, an ISO9660 reader, and unshield. flac is optional (ffmpeg
+# is used when flac is missing; without either, music stays wav).
+#
+# The BIN/CUE is split here. bchunk is not required. Audio tracks are the
+# 2352-byte sectors after each INDEX 01, written as wav and then flac.
+#
+# Fedora (including the Fedora 42 toolbox image) has no 7zip package. p7zip's
+# 7za 16.02 cannot open this disc. genisoimage provides isoinfo, which can:
+#   sudo dnf install -y unshield flac genisoimage
+# A current 7zz or 7z also works, and is preferred when it can list DATA1.CAB.
+#
+# On atomic Armada the host is read-only. If unshield is missing and toolbox
+# is installed, the cabinet is unpacked in a Fedora toolbox named
+# beatdown-setup (sudo dnf there does not ask for a password). --no-toolbox
+# skips that and prints the install command instead.
 #
 # --skip-data is test-only. It skips the InstallShield unpack so a generated
 # disc image that has a placeholder DATA1.CAB (not a real cabinet) can still
@@ -42,6 +55,8 @@ options:
                   folder this script is in, else the current folder)
   --wav           keep music as wav even if a flac encoder is installed
   --no-desktop    do not install the KDE/desktop launcher entry
+  --no-toolbox    do not create or use the beatdown-setup toolbox when unshield
+                  is missing. Prints the dnf command instead.
   --skip-data     test-only: do not unpack DATA1.CAB. Movies, music and
                   beatdown.conf still run. The data track must still contain
                   DATA1.CAB so an ISO reader can be chosen. Not a real install.
@@ -52,6 +67,7 @@ USAGE
 KEEP_WAV=0
 DESKTOP=1
 SKIP_DATA=0
+NO_TOOLBOX=0
 BUNDLE=
 while [ $# -gt 0 ]; do
   case $1 in
@@ -59,6 +75,7 @@ while [ $# -gt 0 ]; do
     --bundle) [ $# -ge 2 ] || die "--bundle needs a folder"; BUNDLE=$2; shift 2 ;;
     --wav) KEEP_WAV=1; shift ;;
     --no-desktop) DESKTOP=0; shift ;;
+    --no-toolbox) NO_TOOLBOX=1; shift ;;
     --skip-data) SKIP_DATA=1; shift ;;
     --) shift; break ;;
     -*) usage >&2; die "unknown option: $1" ;;
@@ -88,10 +105,11 @@ fi
 have() { command -v "$1" >/dev/null 2>&1; }
 
 # Any one of these can read the ISO9660 data track without root. This disc has a
-# malformed Joliet table that bsdtar lists as empty, so 7-Zip goes first and the
-# real choice is made later by trying each tool on the actual image.
+# malformed Joliet table that bsdtar lists as empty. Current 7-Zip (7zz, 7z) is
+# tried first. isoinfo (from genisoimage) is next: Fedora 42 has no 7zip
+# package, and p7zip's 7za 16.02 cannot open this image. 7za is last.
 ISO_CANDIDATES=
-for t in 7zz 7z 7za isoinfo bsdtar; do
+for t in 7zz 7z isoinfo 7za bsdtar; do
   if have "$t"; then ISO_CANDIDATES="$ISO_CANDIDATES $t"; fi
 done
 FLAC_TOOL=
@@ -99,20 +117,62 @@ if [ "$KEEP_WAV" -eq 0 ]; then
   if have flac; then FLAC_TOOL=flac; elif have ffmpeg; then FLAC_TOOL=ffmpeg; fi
 fi
 
-missing=
-have bchunk || missing="$missing bchunk"
-have unshield || missing="$missing unshield"
-[ -n "$ISO_CANDIDATES" ] || missing="$missing 7zip"
-if [ -n "$missing" ]; then
-  warn "missing tools:$missing"
-  warn "install them, then run this again (Fedora / Armada OS):"
-  warn "  sudo dnf install bchunk unshield 7zip flac"
-  warn "(flac is optional. If dnf is not usable on your install, 'rpm-ostree install' or a toolbox container work too.)"
+if ! have python3 && ! have bchunk; then
+  warn "python3 is required to split the BIN/CUE. bchunk is optional and was not found."
+  warn "  sudo dnf install -y python3"
+  exit 1
+fi
+if [ -z "$ISO_CANDIDATES" ]; then
+  warn "no ISO9660 reader found."
+  warn "Fedora has no 7zip package. p7zip's 7za 16.02 cannot open this disc."
+  warn "genisoimage provides isoinfo, which can:"
+  warn "  sudo dnf install -y genisoimage"
+  warn "A current 7zz or 7z also works. On atomic Armada, install into toolbox beatdown-setup:"
+  warn "  toolbox run --container beatdown-setup -- sudo dnf install -y genisoimage"
   exit 1
 fi
 if [ -z "$FLAC_TOOL" ] && [ "$KEEP_WAV" -eq 0 ]; then
-  warn "note: no flac encoder found, so music stays wav (about 550 MB). For smaller files: sudo dnf install flac"
+  warn "note: no flac encoder found, so music stays wav (about 550 MB). For smaller files: sudo dnf install -y flac"
+  warn "ffmpeg is used when flac itself is missing. On Fedora 42, flac is in the same dnf line as unshield and genisoimage."
 fi
+
+print_unshield_help() {
+  warn "unshield is not installed, so DATA1.CAB cannot be unpacked."
+  warn "Fedora (including the Fedora 42 toolbox image) has no 7zip package."
+  warn "p7zip's 7za 16.02 cannot open this disc. genisoimage provides isoinfo, which can."
+  warn "  sudo dnf install -y unshield flac genisoimage"
+  warn "On atomic Armada the host is read-only. Create a toolbox and install there"
+  warn "(sudo inside toolbox does not ask for a password):"
+  warn "  toolbox create --assumeyes --container beatdown-setup"
+  warn "  toolbox run --container beatdown-setup -- sudo dnf install -y unshield flac genisoimage"
+  if [ "$NO_TOOLBOX" -eq 1 ]; then
+    warn "Automatic toolbox was disabled with --no-toolbox."
+  elif ! have toolbox; then
+    warn "toolbox is not on PATH, so this script cannot create beatdown-setup itself."
+  fi
+}
+
+ensure_toolbox() {
+  case ${HOME:-} in
+    '') die "HOME is unset, so toolbox cannot be used. Install unshield where this script is running." ;;
+  esac
+  case $INSTALL in
+    "$HOME"/*) ;;
+    *) die "toolbox only shares $HOME, and the install dir is outside it ($INSTALL). Choose an install_dir under your home directory, or install unshield where this script is running." ;;
+  esac
+  say "unshield is not installed. Using toolbox container beatdown-setup to unpack the cabinet."
+  say "Installing unshield, flac, and genisoimage there if they are missing."
+  say "Fedora 42 has no 7zip package; genisoimage provides isoinfo. sudo inside toolbox does not ask for a password."
+  if ! toolbox list --containers 2>/dev/null | grep -q beatdown-setup; then
+    say "creating Fedora toolbox beatdown-setup"
+    toolbox create --assumeyes --container beatdown-setup \
+      || die "could not create toolbox beatdown-setup"
+  fi
+  if ! toolbox run --container beatdown-setup -- sh -c 'command -v unshield >/dev/null && command -v isoinfo >/dev/null && command -v flac >/dev/null'; then
+    toolbox run --container beatdown-setup -- sudo dnf install -y unshield flac genisoimage \
+      || die "could not install unshield flac genisoimage in toolbox beatdown-setup. Run: sudo dnf install -y unshield flac genisoimage"
+  fi
+}
 
 # ---- disc image -----------------------------------------------------------------
 find_ci() { # dir name -> path of an entry whose name matches case-insensitively
@@ -149,7 +209,7 @@ case $lower_ext in
 esac
 [ -f "$BIN" ] || die "image file missing: $BIN"
 tr -d '\r' <"$CUE" | grep -qE 'TRACK 01 (MODE[12]/2352|MODE1/2048)' \
-  || die "track 1 in $CUE is not a data track bchunk can read (MODE1/2352, MODE2/2352 or MODE1/2048)"
+  || die "track 1 in $CUE is not a data track (MODE1/2352, MODE2/2352 or MODE1/2048)"
 N_AUDIO=$(tr -d '\r' <"$CUE" | grep -c '^[[:space:]]*TRACK [0-9][0-9]* AUDIO' || true)
 [ "$N_AUDIO" -ge 1 ] || die "the cue has no audio tracks"
 BIN_BYTES=$(wc -c <"$BIN" | tr -d ' ')
@@ -221,6 +281,164 @@ run_logged() { # logname cmd...
   fi
 }
 
+# INDEX 01 is minutes:seconds:frames (75 frames per second). Audio sectors are
+# raw stereo s16le at 44100 Hz, 2352 bytes each. MODE1/2352 user data starts
+# 16 bytes into the sector; MODE2/2352 (CD-ROM XA) starts 24 bytes in.
+write_splitter() {
+  cat >"$W/cue_split.py" <<'PY'
+import sys
+import wave
+
+def fail(msg):
+    sys.stderr.write(msg + "\n")
+    raise SystemExit(1)
+
+def parse_msf(text):
+    parts = text.split(":")
+    if len(parts) != 3:
+        fail("bad INDEX time: " + text)
+    try:
+        minute, second, frame = (int(part) for part in parts)
+    except ValueError:
+        fail("bad INDEX time: " + text)
+    if minute < 0 or second < 0 or second > 59 or frame < 0 or frame > 74:
+        fail("bad INDEX time: " + text)
+    return ((minute * 60) + second) * 75 + frame
+
+def parse_cue(text):
+    tracks = []
+    current = None
+    for raw in text.replace("\r", "").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        parts = line.split()
+        key = parts[0].upper()
+        if key == "TRACK":
+            if len(parts) < 3:
+                fail("bad TRACK line: " + line)
+            try:
+                number = int(parts[1])
+            except ValueError:
+                fail("bad TRACK line: " + line)
+            current = {"number": number, "mode": parts[2].upper(), "index1": None}
+            tracks.append(current)
+        elif key == "INDEX" and current is not None and len(parts) >= 3:
+            try:
+                which = int(parts[1])
+            except ValueError:
+                fail("bad INDEX line: " + line)
+            if which == 1 and current["index1"] is None:
+                current["index1"] = parse_msf(parts[2])
+    if not tracks:
+        fail("cue has no tracks")
+    for track in tracks:
+        if track["index1"] is None:
+            fail("track %02d has no INDEX 01" % track["number"])
+    return tracks
+
+def sector_bytes(mode):
+    if mode == "AUDIO" or mode.endswith("/2352"):
+        return 2352
+    if mode.endswith("/2048"):
+        return 2048
+    fail("unsupported track mode " + mode)
+
+def user_data(mode, sector):
+    if mode == "MODE1/2352":
+        if len(sector) != 2352:
+            fail("short MODE1 sector")
+        return sector[16:2064]
+    if mode == "MODE2/2352":
+        if len(sector) != 2352:
+            fail("short MODE2 sector")
+        return sector[24:2072]
+    if mode == "MODE1/2048":
+        return sector
+    fail("not a data mode: " + mode)
+
+def main():
+    if len(sys.argv) != 4:
+        fail("usage: cue_split.py BIN CUE PREFIX")
+    bin_path, cue_path, prefix = sys.argv[1:]
+    with open(cue_path, "r", encoding="latin1") as handle:
+        tracks = parse_cue(handle.read())
+    with open(bin_path, "rb") as handle:
+        blob = handle.read()
+    starts = [track["index1"] for track in tracks]
+    ends = starts[1:] + [None]
+    sizes = [sector_bytes(track["mode"]) for track in tracks]
+    for index in range(1, len(starts)):
+        if starts[index] < starts[index - 1]:
+            fail("INDEX 01 times go backwards")
+
+    def file_offset(sector):
+        # Sectors before track 1's INDEX 01 are that track's pregap.
+        if sector < starts[0]:
+            return sector * sizes[0]
+        offset = starts[0] * sizes[0]
+        for index, track in enumerate(tracks):
+            begin = starts[index]
+            end = ends[index]
+            stride = sizes[index]
+            if end is None or sector < end:
+                if sector < begin:
+                    fail("sector %d falls in a gap" % sector)
+                return offset + (sector - begin) * stride
+            offset += (end - begin) * stride
+        fail("sector %d is past the last track" % sector)
+
+    last = len(tracks) - 1
+    tail = len(blob) - file_offset(starts[last])
+    stride = sizes[last]
+    if tail < stride or tail % stride != 0:
+        fail("image size is not a whole number of %d-byte sectors" % stride)
+    ends[last] = starts[last] + tail // stride
+
+    for index, track in enumerate(tracks):
+        begin = starts[index]
+        end = ends[index]
+        stride = sizes[index]
+        if end <= begin:
+            fail("track %02d has no sectors" % track["number"])
+        raw = blob[file_offset(begin):file_offset(begin) + (end - begin) * stride]
+        if len(raw) != (end - begin) * stride:
+            fail("track %02d runs past the end of the image" % track["number"])
+        name = "%s%02d" % (prefix, track["number"])
+        mode = track["mode"]
+        if mode == "AUDIO":
+            with wave.open(name + ".wav", "wb") as wav:
+                wav.setnchannels(2)
+                wav.setsampwidth(2)
+                wav.setframerate(44100)
+                wav.writeframes(raw)
+        elif mode in ("MODE1/2352", "MODE2/2352", "MODE1/2048"):
+            cooked = bytearray()
+            for sector_index in range(end - begin):
+                sector = raw[sector_index * stride:(sector_index + 1) * stride]
+                cooked += user_data(mode, sector)
+            with open(name + ".iso", "wb") as handle:
+                handle.write(cooked)
+        else:
+            fail("unsupported track mode " + mode)
+
+if __name__ == "__main__":
+    main()
+PY
+}
+
+# Fail before splitting a full image when the cabinet cannot be unpacked.
+USE_TOOLBOX=0
+if [ "$NEED_DATA" -eq 1 ] && ! have unshield; then
+  if [ "$NO_TOOLBOX" -eq 0 ] && have toolbox; then
+    ensure_toolbox
+    USE_TOOLBOX=1
+  else
+    print_unshield_help
+    exit 1
+  fi
+fi
+
 # ---- 1. split the image ---------------------------------------------------------------------
 if [ "$NEED_DATA" -eq 1 ] || [ "$NEED_MOVIES" -eq 1 ] || [ "$NEED_MUSIC" -eq 1 ]; then
   need_kb=$((BIN_BYTES / 1024 + 204800))
@@ -238,9 +456,15 @@ if [ "$NEED_DATA" -eq 1 ] || [ "$NEED_MOVIES" -eq 1 ] || [ "$NEED_MUSIC" -eq 1 ]
     say "[1/4] splitting the disc image: data track only"
     tr -d '\r' <"$CUE" | awk '/^[[:space:]]*TRACK / { n++ } n < 2' >"$W/disc.cue"
   fi
-  run_logged bchunk bchunk -w "$BIN" "$W/disc.cue" "$W/disc"
+  write_splitter
+  if have python3; then
+    run_logged split python3 "$W/cue_split.py" "$BIN" "$W/disc.cue" "$W/disc"
+  else
+    warn "python3 is missing; splitting with bchunk"
+    run_logged split bchunk -w "$BIN" "$W/disc.cue" "$W/disc"
+  fi
   ISO="$W/disc01.iso"
-  [ -s "$ISO" ] || die "bchunk did not make the data track"
+  [ -s "$ISO" ] || die "the data track was not extracted from the image"
 else
   say "[1/4] nothing to split, everything is already installed"
 fi
@@ -278,20 +502,27 @@ pick_iso_tool() {
   saw_listing=
   for ISO_TOOL in $ISO_CANDIDATES; do
     list=$(iso_list 2>/dev/null | norm_path || true)
-    if printf '%s\n' "$list" | grep -qi '^data1\.cab$'; then return 0; fi
+    if printf '%s\n' "$list" | grep -qi '^data1\.cab$'; then
+      say "iso: $ISO_TOOL"
+      return 0
+    fi
     if [ -n "$list" ]; then saw_listing=1; fi
   done
   ISO_TOOL=
   if [ -n "$saw_listing" ]; then
     die "the data track has no DATA1.CAB - is this the Beatdown install disc?"
   fi
-  die "none of ($ISO_CANDIDATES) could read the data track. Try: sudo dnf install 7zip"
+  die "none of ($ISO_CANDIDATES) could read the data track. Fedora has no 7zip package, and p7zip's 7za 16.02 cannot open this disc. Install genisoimage: sudo dnf install -y genisoimage"
 }
 if [ "$NEED_DATA" -eq 1 ] || [ "$NEED_MOVIES" -eq 1 ]; then pick_iso_tool; fi
 
 # ---- 2. game data from the InstallShield cabinet ----------------------------------------------------
 if [ "$NEED_DATA" -eq 1 ]; then
-  say "[2/4] game data: reading DATA1.CAB from the data track and unpacking it (unshield)"
+  if [ "$USE_TOOLBOX" -eq 1 ]; then
+    say "[2/4] game data: reading DATA1.CAB and unpacking it with unshield inside toolbox beatdown-setup"
+  else
+    say "[2/4] game data: reading DATA1.CAB from the data track and unpacking it (unshield)"
+  fi
   mkdir "$W/cab"
   for want in data1.cab data1.hdr; do
     raw=$(iso_find "^$(printf '%s' "$want" | sed 's/\./\\./')\$" | head -n 1)
@@ -301,7 +532,11 @@ if [ "$NEED_DATA" -eq 1 ]; then
   done
   mkdir "$W/unshield"
   cab=$(find "$W/cab" -maxdepth 1 -iname 'data1.cab' | head -n 1)
-  run_logged unshield unshield -d "$W/unshield" x "$cab"
+  if [ "$USE_TOOLBOX" -eq 1 ]; then
+    run_logged unshield toolbox run --container beatdown-setup -- unshield -d "$W/unshield" x "$cab"
+  else
+    run_logged unshield unshield -d "$W/unshield" x "$cab"
+  fi
   src=$(find "$W/unshield" -maxdepth 1 -type d -iname 'Program_Executable_Files' | head -n 1)
   [ -n "$src" ] || die "the cabinet has no Program_Executable_Files group"
   has_ci_file "$src" 'BEATDOWN.DAT' || die "BEATDOWN.DAT is missing from the unpacked game files"
@@ -354,7 +589,7 @@ if [ "$NEED_MUSIC" -eq 1 ]; then
   while [ "$i" -le $((N_AUDIO + 1)) ]; do
     n=$(printf '%02d' "$i")
     wav="$W/disc$n.wav"
-    [ -s "$wav" ] || die "bchunk did not make audio track $n"
+    [ -s "$wav" ] || die "audio track $n was not extracted from the image"
     if [ -n "$FLAC_TOOL" ]; then
       encode_flac "$wav" "$W/music/track$n.flac" || die "flac encode failed for track $n"
       rm -f "$wav"

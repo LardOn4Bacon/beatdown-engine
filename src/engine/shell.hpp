@@ -51,6 +51,9 @@ class Shell {
   int sfx_volume() const { return settings_.sfx_volume; }
   bool skip_intro() const { return settings_.skip_intro; }
   int scale_mode() const { return settings_.scale_mode; }
+  // --scale / BEATDOWN_SCALE. Replaces the loaded setting for this run.
+  // The options menu can still change it afterwards.
+  void SetScaleMode(int mode);
   MissionEnd result_end() const { return result_end_; }
 
   void Move(int dir);

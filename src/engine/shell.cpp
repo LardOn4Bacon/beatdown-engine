@@ -332,6 +332,13 @@ void Shell::SaveOptions() {
   }
 }
 
+void Shell::SetScaleMode(int mode) {
+  if (mode < 0) {
+    mode = 0;
+  }
+  settings_.scale_mode = mode;
+}
+
 void Shell::Nudge(int action, int dir) {
   if (dir == 0) {
     return;
@@ -346,7 +353,11 @@ void Shell::Nudge(int action, int dir) {
     settings_.skip_intro = !settings_.skip_intro;
     Note(std::string("options skip_intro=") + (settings_.skip_intro ? "1" : "0"));
   } else if (action == kActScale) {
-    settings_.scale_mode = (settings_.scale_mode + (dir < 0 ? 3 : 1)) % 4;
+    int mode = settings_.scale_mode;
+    if (mode < 0 || mode > 3) {
+      mode = 0;
+    }
+    settings_.scale_mode = (mode + (dir < 0 ? 3 : 1)) % 4;
     Note("options scale=" + std::to_string(settings_.scale_mode));
   } else {
     return;

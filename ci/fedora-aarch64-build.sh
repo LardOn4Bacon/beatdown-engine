@@ -240,6 +240,9 @@ Launch with ./launch-beatdown.sh from this directory.
 libSDL2-2.0.so.0 is a real file next to the binary (rpath $ORIGIN).
 Mesa libGL / libEGL are not bundled; the device driver is used.
 setup-from-disc.sh reads a BIN/CUE into data/, music/ and movies/ and writes beatdown.conf.
+It splits the image with python3 (bchunk is not required). If unshield is missing
+and toolbox is installed, it unpacks the cabinet inside toolbox beatdown-setup.
+Fedora's toolbox image needs genisoimage for isoinfo; the 7zip package is not there.
 Point --data, BEATDOWN_DATA, or beatdown.conf at Beatdown files you legally own.
 music= in that file, or --music, is a folder of ripped wav, ogg, or flac tracks.
 beatdown.desktop and launch-beatdown.sh stay together for KDE and for Steam.
