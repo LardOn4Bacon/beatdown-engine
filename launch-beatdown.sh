@@ -2,14 +2,11 @@
 # Launch the Beatdown engine from this directory.
 # Gamescope / Steam Game Mode and KDE can both run this script.
 # SDL tries Wayland, then X11, unless SDL_VIDEODRIVER is already set.
+# --headless does not set a video driver; the engine forces dummy.
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 cd "$ROOT"
-
-if [ -z "${SDL_VIDEODRIVER:-}" ]; then
-  export SDL_VIDEODRIVER=wayland,x11
-fi
 
 if [ -f "$ROOT/libSDL2-2.0.so.0" ]; then
   export LD_LIBRARY_PATH="$ROOT${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
@@ -40,6 +37,13 @@ has_flag() {
   done
   return 1
 }
+
+# --headless must not pin Wayland or X11. The engine overwrites both drivers.
+if ! has_flag --headless "$@"; then
+  if [ -z "${SDL_VIDEODRIVER:-}" ]; then
+    export SDL_VIDEODRIVER=wayland,x11
+  fi
+fi
 
 SETTINGS="${XDG_CONFIG_HOME:-${HOME:-}/.config}/beatdown/settings.cfg"
 

@@ -659,11 +659,13 @@ int Run(const Options& options) {
     Log("bindings: " + bindings_path);
   }
 
-  if (options.headless && std::getenv("SDL_VIDEODRIVER") == nullptr) {
+  if (options.headless) {
+    // SDL reads the process environment before hints. A packaged launch
+    // exports SDL_VIDEODRIVER=wayland,x11, which would open a real window
+    // and play audio. Overwrite both drivers before SDL_Init.
     SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
-  }
-  if (options.headless && std::getenv("SDL_AUDIODRIVER") == nullptr) {
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+    Log("headless: forcing SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy");
   }
 
   // KDE at 1.5x reports the 1920x1080 panel as a 1280x720 desktop. SDL 2.32
@@ -693,6 +695,10 @@ int Run(const Options& options) {
   }
   session.ok = true;
   Log(std::string("video driver: ") + SDL_GetCurrentVideoDriver());
+  if (options.headless) {
+    const char* audio_driver = SDL_GetCurrentAudioDriver();
+    Log(std::string("audio driver: ") + (audio_driver != nullptr ? audio_driver : "none"));
+  }
 
   int window_w = options.base_w;
   int window_h = options.base_h;

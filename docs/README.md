@@ -32,7 +32,7 @@ Extract the aarch64 tarball into its own directory. Copy `beatdown.conf.example`
 ./launch-beatdown.sh
 ```
 
-The script `cd`s to its directory, sets `SDL_VIDEODRIVER=wayland,x11` when that variable is unset (Wayland, then X11), and passes `--data` from the environment or `beatdown.conf`.
+The script `cd`s to its directory, sets `SDL_VIDEODRIVER=wayland,x11` when that variable is unset and `--headless` was not passed (Wayland, then X11), and passes `--data` from the environment or `beatdown.conf`. `--headless` forces the dummy video and audio drivers in the engine, even if `SDL_VIDEODRIVER` is already set.
 
 ### KDE desktop
 
