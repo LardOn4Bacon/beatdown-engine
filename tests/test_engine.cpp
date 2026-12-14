@@ -266,6 +266,7 @@ int TestUnits();
 int TestPlay();
 int TestFight();
 int TestMission();
+int TestSkirmish();
 int TestMedia();
 
 void Phase(const char* name) {
@@ -301,6 +302,8 @@ int main() {
   g_failed += TestFight();
   Phase("mission");
   g_failed += TestMission();
+  Phase("skirmish");
+  g_failed += TestSkirmish();
   Phase("media");
   g_failed += TestMedia();
   if (g_failed != 0) {

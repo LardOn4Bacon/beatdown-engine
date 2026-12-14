@@ -14,6 +14,7 @@
 #include "engine/settings.hpp"
 #include "engine/sfx.hpp"
 #include "engine/shell.hpp"
+#include "engine/skirmish.hpp"
 #include "engine/smk.hpp"
 #include "engine/viewer.hpp"
 
@@ -33,6 +34,17 @@
 
 namespace bd {
 namespace {
+
+uint32_t TimeSeed() {
+  const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                      std::chrono::system_clock::now().time_since_epoch())
+                      .count();
+  uint32_t seed = static_cast<uint32_t>(static_cast<uint64_t>(ms) & 0xffffffffu);
+  if (seed == 0) {
+    seed = 1;
+  }
+  return seed;
+}
 
 std::optional<std::string> ExeDir() {
   char buf[4096];
@@ -548,9 +560,22 @@ int Run(const Options& options) {
       LogLines(watch.load_log());
       watching = true;
     }
+    if (maps.skirmish_applied()) {
+      watch.ArmSkirmish(maps.skirmish_setup().session_players);
+    }
     if (options.debug_every > 0) {
       maps.SetDebugEvery(options.debug_every);
     }
+  };
+  auto engage_skirmish = [&](bool is_skirmish, int menu_opponents, int menu_variance) {
+    if (!is_skirmish) {
+      maps.ClearSkirmish();
+      return;
+    }
+    const int opponents = options.skirmish_opponents_set ? options.skirmish_opponents : menu_opponents;
+    const int variance = options.skirmish_ai_set ? options.skirmish_ai : menu_variance;
+    const uint32_t seed = options.seed_set ? options.seed : TimeSeed();
+    maps.SetSkirmish(opponents, variance, options.autoplay, seed);
   };
 
   if (!options.map.empty()) {
@@ -574,6 +599,19 @@ int Run(const Options& options) {
       LogLines(shell.DrainLog());
       return 1;
     }
+    const bool skirmish_flags =
+        options.skirmish_opponents_set || options.skirmish_ai_set || options.autoplay;
+    if (skirmish_flags && !mission.multiplayer) {
+      Log("--skirmish-opponents, --skirmish-ai, and --autoplay need an mp map");
+      return 1;
+    }
+    if (options.seed_set && !mission.multiplayer) {
+      Log("seed ignored: campaign stays on the fixed sim seed");
+    }
+    const PlayKind kind = mission.mission > 0 && !mission.multiplayer
+                              ? PlayKind::Campaign
+                              : (mission.multiplayer ? PlayKind::Skirmish : PlayKind::Direct);
+    engage_skirmish(kind == PlayKind::Skirmish, -1, kSkirmishVarianceMed);
     const std::string map_error =
         maps.OpenPath(mission.path, options.base_w, options.base_h, options.camera_set,
                       MapCamera{options.camera_x, options.camera_y});
@@ -581,9 +619,6 @@ int Run(const Options& options) {
       Log(map_error);
       return 1;
     }
-    const PlayKind kind = mission.mission > 0 && !mission.multiplayer
-                              ? PlayKind::Campaign
-                              : (mission.multiplayer ? PlayKind::Skirmish : PlayKind::Direct);
     const int number = kind == PlayKind::Campaign ? mission.mission : 0;
     arm_map(mission.path, kind, number, true);
   }
@@ -1017,15 +1052,16 @@ int Run(const Options& options) {
         watching = false;
       }
       if (command.kind == ShellCommand::Kind::StartMission) {
+        const PlayKind kind = command.mission > 0 && !command.multiplayer
+                                  ? PlayKind::Campaign
+                                  : (command.multiplayer ? PlayKind::Skirmish : shell.kind());
+        engage_skirmish(kind == PlayKind::Skirmish, command.opponents, command.variance);
         const std::string opened = maps.OpenPath(command.path, options.base_w, options.base_h, false, {});
         if (!opened.empty()) {
           Log(opened);
           LogLines(shell.DrainLog());
           return;
         }
-        const PlayKind kind = command.mission > 0 && !command.multiplayer
-                                  ? PlayKind::Campaign
-                                  : (command.multiplayer ? PlayKind::Skirmish : shell.kind());
         const int number = kind == PlayKind::Campaign ? command.mission : 0;
         arm_map(command.path, kind, number, true);
         shell.OnStarted();

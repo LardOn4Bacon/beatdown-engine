@@ -5,10 +5,12 @@
 #include "engine/framebuffer.hpp"
 #include "engine/mapfile.hpp"
 #include "engine/sfx.hpp"
+#include "engine/skirmish.hpp"
 #include "engine/units.hpp"
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -95,8 +97,9 @@ inline constexpr int kMarkerSteps = 16;
 
 // docs/rules/economy.md, docs/rules/ai.md, docs/rules/m1-notes.md.
 // Single-player mission start sets the computer-run flag on gangs 1-4.
-// Gang 0 is the local player and is never computer-run. Multiplayer does not
-// set the flag (docs/formats/cpg.md).
+// Gang 0 is the local player and is never computer-run. A multiplayer load
+// does not set it (docs/rules/skirmish-setup.md section 5). BeginSkirmish
+// sets gang 4, and, in the single-device deviation, the computer opponents.
 inline constexpr int kComputerOwnerLo = 1;
 inline constexpr int kComputerOwnerHi = 4;
 
@@ -151,8 +154,13 @@ uint32_t NextRand(uint32_t seed, int& value);
 class Playfield {
  public:
   // rival_ai is single-player mission start: gangs 1-4 are computer-run.
-  // Multiplayer maps (docs/formats/cpg.md, mp*.map) pass false.
+  // Multiplayer maps (docs/formats/cpg.md, mp*.map) pass false, then
+  // BeginSkirmish applies docs/rules/skirmish-setup.md sections 3 and 5.
   void Reset(const MissionMap& map, const Tileset& tiles, const UnitTiming& timing, bool rival_ai = true);
+  // Single-device skirmish after Reset(rival_ai = false) on a prepared map.
+  // Gang 4 is computer-run (section 5). Kept rival gangs are computer-run
+  // (deviation, docs/engine/skirmish-ai.md). `ai_player` also runs gang 0.
+  void BeginSkirmish(const SkirmishSetup& setup, uint32_t seed, int variance, bool ai_player);
   void Tick(int64_t dt_ms);
 
   void Click(int world_x, int world_y, bool add);
@@ -211,6 +219,9 @@ class Playfield {
   // Gang block +0x2c. True for gangs 1-4 after a single-player mission start.
   bool computer_run(int gang) const;
   uint32_t seed() const { return rng_; }
+  // Non-original skirmish decisions. Empty unless BeginSkirmish ran.
+  const std::string& ai_log() const { return ai_log_; }
+  bool skirmish_variance() const { return variance_.has_value(); }
   int64_t now() const { return now_; }
   bool running(int slot) const;
   int step_ms(int slot) const;
@@ -294,6 +305,9 @@ class Playfield {
     int candy_ms = 220;
     int fade = 0;
     bool seen = false;
+    // Non-original skirmish hold. Campaign leaves both at 0 and never reads them.
+    int64_t skirmish_hold = 0;
+    int skirmish_kind = 0;
   };
 
   struct Gang {
@@ -395,6 +409,10 @@ class Playfield {
   bool PathToward(int slot, int cell_x, int cell_y);
   void CloseIn(int slot);
   void GangAI(int slot);
+  // Non-original. Draws one delay the first time `kind` is seen, then waits.
+  // A no-op that returns false when variance_ is empty (campaign).
+  bool WaitSkirmish(Actor& actor, int slot, int kind);
+  void Remember(const std::string& line);
   void CopAI(int slot);
   void NeutralAI(int slot);
   void FollowRoute(int slot);
@@ -435,6 +453,9 @@ class Playfield {
   int last_order_y_ = -1;
   bool have_order_ = false;
   uint32_t rng_ = 1;
+  // Empty in campaign. BeginSkirmish installs the non-original variance stream.
+  std::optional<SkirmishAiVariance> variance_;
+  std::string ai_log_;
   std::string note_;
   SfxFn sfx_fn_ = nullptr;
   void* sfx_user_ = nullptr;

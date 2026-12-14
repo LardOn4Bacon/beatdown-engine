@@ -7,6 +7,7 @@
 #include "engine/result.hpp"
 #include "engine/rle.hpp"
 #include "engine/play.hpp"
+#include "engine/skirmish.hpp"
 #include "engine/units.hpp"
 
 #include <cstdint>
@@ -62,6 +63,7 @@ class MapRenderer {
   int unit_count() const { return units_.used; }
   const std::string& unit_timing() const { return units_.timing_note; }
   const MissionMap& map() const { return map_; }
+  MissionMap& EditMap() { return map_; }
   const Tileset& tiles() const { return tiles_; }
   const MapBounds& bounds() const { return bounds_; }
   UnitTiming PlayTiming() const;
@@ -152,6 +154,12 @@ struct MapSession {
   void SetDebugEvery(int ticks) { play_.SetDebugEvery(ticks); }
   int SelectedCount() const { return play_.selected_count(); }
   const Playfield& play() const { return play_; }
+  // Single-device skirmish. Cleared for a campaign or a bare --map.
+  // opponents < 0 keeps every rival gang the map already has.
+  void SetSkirmish(int opponents, int variance, bool ai_player, uint32_t seed);
+  void ClearSkirmish();
+  bool skirmish_applied() const { return skirmish_applied_; }
+  const SkirmishSetup& skirmish_setup() const { return skirmish_setup_; }
 
   const MapRenderer& renderer() const { return renderer_; }
 
@@ -160,6 +168,13 @@ struct MapSession {
 
   MapRenderer renderer_;
   Playfield play_;
+  bool skirmish_enabled_ = false;
+  bool skirmish_applied_ = false;
+  int skirmish_opponents_ = -1;
+  int skirmish_variance_ = kSkirmishVarianceMed;
+  bool skirmish_ai_player_ = false;
+  uint32_t skirmish_seed_ = 1;
+  SkirmishSetup skirmish_setup_{};
 };
 
 std::string LoadMapFiles(MapRenderer& renderer, const std::string& map_path, const std::string& data_root,

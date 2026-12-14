@@ -31,7 +31,9 @@ struct ShellCommand {
   enum class Kind { None, Quit, OpenViewer, StartMission, CloseMission } kind = Kind::None;
   std::string path;
   int mission = 0;
-  int gangs = 0;
+  // Skirmish only. -1 keeps every rival gang the map has. The menu sends 1-3.
+  int opponents = -1;
+  int variance = 1;
   bool multiplayer = false;
 };
 
@@ -98,6 +100,7 @@ class Shell {
   void Save(const Profile& profile);
   void SaveOptions();
   void Nudge(int action, int dir);
+  void SyncOpponents();
   void Note(const std::string& line);
 
   std::string root_;
@@ -111,7 +114,10 @@ class Shell {
   Settings settings_{};
   int index_ = 0;
   int map_index_ = 0;
-  int gangs_ = 2;
+  // Menu range is 1-3 (0 is disallowed). Default is the map's rival count.
+  int opponents_ = 1;
+  int variance_ = 1;
+  int opponents_map_ = -1;
   std::vector<std::string> skirmish_;
 
   PlayKind kind_ = PlayKind::None;

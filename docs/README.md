@@ -58,6 +58,8 @@ beatdown [--data DIR] [--windowed] [--scale N|fit] [--headless] [--frames N]
          [--anim-test FILE] [--anim-bank N] [--script FILE]
          [--sim-ticks N] [--debug-log N]
          [--mission NAME] [--menu-script FILE]
+         [--skirmish-opponents N] [--skirmish-ai steady|med|wild]
+         [--seed N] [--autoplay|--ai-player]
          [--music DIR] [--movies DIR] [--audio-test FILE] [--video-test NAME]
 ```
 
@@ -76,6 +78,7 @@ beatdown --map PATH --units on --headless --script orders.txt --screenshot out.p
 beatdown --map PATH --units on --headless --sim-ticks N --screenshot out.png
 beatdown --map PATH --headless --debug-log N --sim-ticks N
 beatdown --data DIR --mission NAME --headless --sim-ticks N
+beatdown --data DIR --mission maps/mpX.map --skirmish-opponents N --seed S --autoplay --headless --sim-ticks T
 beatdown --data DIR --menu-script FILE --headless
 beatdown --audio-test mix.wav
 beatdown --video-test FILE.smk --frames N --screenshot out.png
@@ -87,7 +90,7 @@ On a map, X attacks when the cursor is on a living unit that is not in the playe
 
 `--mission NAME` loads that campaign key (`m1`) or map path and logs the objectives, starting gangs, carried cash, and triggers, then the objective state and `result win|lose|play tick=N`. `--menu-script` replays the same controller lines through the menus. `--sim-ticks` still draws only the last frame. With no `--map`, `--mission`, or `--viewer`, the engine opens the main menu.
 
-The menus are controller-driven: main, campaign, continue, skirmish, options, pause (Start), and quit. No menu art is specified, so they are drawn with the engine font. Back opens the on-screen keyboard when a text field is focused. Campaign progress is saved under the XDG data dir (`$XDG_DATA_HOME/beatdown/campaign.progress`, or `$HOME/.local/share/...`), not in the game folder. `BEATDOWN_PROGRESS` overrides that path. Skirmish lists `mp*.map`. The specs do not say how a gang count rewrites a multiplayer map, so the count is recorded and the map's own settings are used. Computer gangs stay off on those maps.
+The menus are controller-driven: main, campaign, continue, skirmish, options, pause (Start), and quit. No menu art is specified, so they are drawn with the engine font. Back opens the on-screen keyboard when a text field is focused. Campaign progress is saved under the XDG data dir (`$XDG_DATA_HOME/beatdown/campaign.progress`, or `$HOME/.local/share/...`), not in the game folder. `BEATDOWN_PROGRESS` overrides that path. Skirmish lists `mp*.map`. Setup follows [rules/skirmish-setup.md](rules/skirmish-setup.md): money, units, hp, and ammo come from the map; empty gangs are deleted; gang 4 is computer-run; you lose when your gang is wiped and win when every other occupied gang is wiped. There are no alliances. A single-device match can fill empty gangs with the campaign gang AI instead of deleting them. That is not original behaviour ([engine/skirmish-ai.md](engine/skirmish-ai.md)). The menu's opponents row is 1-3 (default: every rival gang the map has) and the AI row is steady, med, or wild. D-pad or left stick changes the row, A steps it, B goes back. `--skirmish-opponents 0` is the headless solo path (the match ends because the session has one player). `--seed N` fixes the skirmish seed. `--autoplay` lets gang 0 be driven by that AI so a match can reach the win or loss screen with no input. Campaign missions ignore `--seed` and do not use the variance layer.
 
 On a map, the left stick moves the cursor. A selects the player's unit under the cursor, and holding A drags a box. Paddle 1 adds to the selection. X attacks an enemy under the cursor, and orders a walk when the cursor is on open ground. A group whose spread is under 133 px keeps its shape. Paddle 2 queues that cell. Y stops. B deselects, and leaves the map when nothing is selected. The shoulders cycle the player's units. The triggers are control groups 1 and 2: hold paddle 1 and pull a trigger to store the selection, pull it alone to recall. `--script` replays timed lines on a fixed 16 ms step. `button`, `axis`, and `cursor` are controller input. Three more lines name units and cells directly, so a script does not need the camera, the cursor, or the shoulders (shoulder-cycle recenters the camera and replaces the selection):
 

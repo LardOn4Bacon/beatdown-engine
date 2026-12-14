@@ -75,7 +75,7 @@ Readers of the flag: `0x421c90` (per-unit loop) and `0x40cb20` (hit reaction). I
 
 So in a skirmish the only AI-run units are the neutrals, driven by the host. The hit-reaction (`0x40cb20`) and wanted-level / cop logic that single player runs for yellow, blue and green (ai.md) never runs for a human gang.
 
-**What this means for an engine that adds computer opponents** (a design note, not a finding): the original gives no recipe. The closest faithful choice is to set the single-player flag on the gangs that have no human. They would then use ai.md section 3 as yellow does in M1, and the must-kill list should treat them as must-kill (section 4 rule: 1 for gangs "with a human", which here means "present"). The original's behaviour for this is unobservable. Mark as design, not decoded.
+**What this means for an engine that adds computer opponents** (a design note, not a finding): the original gives no recipe. The closest faithful choice is to set the single-player flag on the gangs that have no human. They would then use ai.md section 3 as yellow does in M1, and the must-kill list should treat them as must-kill (section 4 rule: 1 for gangs "with a human", which here means "present"). The original's behaviour for this is unobservable. Mark as design, not decoded. This engine's single-device choice (computer opponents, a predictability setting, one session seed) is [../engine/skirmish-ai.md](../engine/skirmish-ai.md). That page is not a finding from the exe.
 
 ## 6. Check against the real mp maps
 

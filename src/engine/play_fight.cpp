@@ -11,6 +11,11 @@
 namespace bd {
 namespace {
 
+// Non-original skirmish holds. Campaign never sets skirmish_kind.
+constexpr int kHoldIdle = 1;
+constexpr int kHoldAttack = 2;
+constexpr int kHoldRegroup = 3;
+
 int LerpShot(int from, int to, int64_t elapsed, int64_t duration) {
   if (duration <= 0 || elapsed >= duration) {
     return to;
@@ -1137,6 +1142,71 @@ void Playfield::FollowRoute(int slot) {
   PathToward(slot, gx, gy);
 }
 
+void Playfield::Remember(const std::string& line) {
+  ai_log_.append(line);
+  ai_log_.push_back('\n');
+  Log(line);
+}
+
+bool Playfield::WaitSkirmish(Actor& actor, int slot, int kind) {
+  if (!variance_) {
+    return false;
+  }
+  if (actor.skirmish_kind == kind) {
+    return now_ < actor.skirmish_hold;
+  }
+  int ms = 0;
+  const char* what = "idle";
+  if (kind == kHoldAttack) {
+    ms = variance_->AttackJitter(actor.owner);
+    what = "attack";
+  } else if (kind == kHoldRegroup) {
+    ms = variance_->RegroupJitter(actor.owner);
+    what = "regroup";
+  } else {
+    ms = variance_->IdleJitter(actor.owner);
+  }
+  actor.skirmish_kind = kind;
+  actor.skirmish_hold = now_ + ms;
+  Remember("skirmish-ai " + std::string(what) + " slot=" + std::to_string(slot) + " ms=" + std::to_string(ms));
+  return ms > 0;
+}
+
+void Playfield::BeginSkirmish(const SkirmishSetup& setup, uint32_t seed, int variance, bool ai_player) {
+  // docs/rules/skirmish-setup.md section 5 (0x41b310): gang 4, the neutrals,
+  // is the only gang the mp path marks computer-run. Gangs 0-3 stay clear
+  // unless the single-device deviation fills them (docs/engine/skirmish-ai.md).
+  for (int gang = 1; gang < kSkirmishGangs; ++gang) {
+    gangs_[static_cast<size_t>(gang)].computer = setup.occupied[gang] ? 1 : 0;
+  }
+  gangs_[4].computer = 1;
+  if (ai_player) {
+    gangs_[0].computer = 1;
+    for (int slot = 0; slot < kSkirmishGangSlots && slot < static_cast<int>(actors_.size()); ++slot) {
+      Actor& actor = actors_[static_cast<size_t>(slot)];
+      actor.player = false;
+      actor.selected = false;
+    }
+  }
+  rng_ = seed;
+  variance_.reset();
+  const bool any_ai = ai_player || setup.kept > 0;
+  if (any_ai) {
+    variance_.emplace(seed, variance);
+  }
+  note_ = "skirmish seed=" + std::to_string(seed) + " opponents=" + std::to_string(setup.requested) +
+          " kept=" + std::to_string(setup.kept) + " slots=" + std::to_string(setup.map_rivals) +
+          " variance=" + SkirmishVarianceName(variance) + " ai_player=" + (ai_player ? "1" : "0") +
+          " session=" + std::to_string(setup.session_players);
+  Log(note_);
+  if (variance_) {
+    for (int gang = 0; gang < kSkirmishGangs; ++gang) {
+      Remember("skirmish-ai personality gang=" + std::to_string(gang) +
+               " weight=" + std::to_string(variance_->personality(gang)));
+    }
+  }
+}
+
 void Playfield::GangAI(int slot) {
   Actor& actor = actors_[static_cast<size_t>(slot)];
   if (!Alive(actor) || actor.order == 0x15) {
@@ -1155,6 +1225,13 @@ void Playfield::GangAI(int slot) {
       actor.target = -1;
       actor.attacking = false;
       actor.chase_hp = -1;
+      actor.skirmish_kind = 0;
+      return;
+    }
+    // Non-original. Holds the ai.md attack or regroup. Campaign has no variance_.
+    if (variance_ &&
+        (actor.skirmish_kind == kHoldAttack || actor.skirmish_kind == kHoldRegroup) &&
+        now_ < actor.skirmish_hold) {
       return;
     }
     const Actor& target = actors_[static_cast<size_t>(actor.target)];
@@ -1167,11 +1244,15 @@ void Playfield::GangAI(int slot) {
     // Counter starts at 1. Above 10 drops the order before another re-path.
     // The next idle scan can pick the same slot again. ai.md section 3.
     if (actor.path_tries > kGangRepathMax) {
+      if (variance_ && actor.skirmish_kind != kHoldRegroup && WaitSkirmish(actor, slot, kHoldRegroup)) {
+        return;
+      }
       actor.order = 0;
       actor.target = -1;
       actor.path_tries = 0;
       actor.chase_hp = -1;
       actor.attacking = false;
+      actor.skirmish_kind = 0;
       return;
     }
     actor.path_tries += 1;
@@ -1181,7 +1262,12 @@ void Playfield::GangAI(int slot) {
   if (actor.order != 0) {
     return;
   }
+  // ai.md section 3: the first other gang in slot order, inside 350 px with LOS.
+  // docs/rules/skirmish-setup.md section 4: no alliance test. A different owner
+  // is a target, including another computer gang.
   int found = -1;
+  std::vector<int> valid;
+  std::vector<int> dist2;
   for (int i = 0; i < 128; ++i) {
     if (i == slot) {
       continue;
@@ -1197,7 +1283,19 @@ void Playfield::GangAI(int slot) {
       continue;
     }
     found = i;
-    break;
+    if (!variance_) {
+      break;
+    }
+    valid.push_back(i);
+    dist2.push_back(Euclid2(actor.world_x, actor.world_y, other.world_x, other.world_y));
+  }
+  if (variance_ && found >= 0 && valid.size() > 1) {
+    const int picked = variance_->Repick(actor.owner, valid, dist2, found);
+    if (picked != found) {
+      Remember("skirmish-ai repick slot=" + std::to_string(slot) + " from=" + std::to_string(found) +
+               " to=" + std::to_string(picked));
+      found = picked;
+    }
   }
   int mate = -1;
   int mate_d = 0;
@@ -1228,6 +1326,10 @@ void Playfield::GangAI(int slot) {
     // 0x40ca30 resets the retry counter to 1 when the order is given.
     actor.path_tries = 1;
     actor.chase_hp = actors_[static_cast<size_t>(pick)].hp;
+    actor.skirmish_kind = 0;
+    if (WaitSkirmish(actor, slot, kHoldAttack)) {
+      return;
+    }
     const Actor& target = actors_[static_cast<size_t>(pick)];
     const bool los = !SightBlocked(actor.world_x, actor.world_y, target.world_x, target.world_y);
     // ai.md: a member already walking closes in at 231 px / 53 px. Standing
@@ -1239,6 +1341,9 @@ void Playfield::GangAI(int slot) {
     } else {
       PathToward(slot, target.world_x / kUnitSubcell, target.world_y / kUnitSubcell);
     }
+    return;
+  }
+  if (WaitSkirmish(actor, slot, kHoldIdle)) {
     return;
   }
   FollowRoute(slot);

@@ -862,18 +862,41 @@ std::string MapSession::OpenPath(const std::string& map_path, int view_w, int vi
   PlaceCamera(view_w, view_h, camera_set, camera);
   active = true;
   listing = false;
-  // cpg.md: mp*.map (including mpdthbowl.map) is multiplayer, not a campaign
-  // mission. Nothing sets gang +0x2c there, so rivals are not computer-run.
+  // docs/rules/skirmish-setup.md section 1: mp*.map (including mpdthbowl.map)
+  // is a skirmish map, not a campaign mission. A bare open leaves gangs 0-3
+  // human. SetSkirmish runs the single-device setup before the gang block fills.
   std::string base = std::filesystem::path(map_path).filename().string();
   for (char& ch : base) {
     ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
   }
   const bool multiplayer = base.size() > 5 && base.compare(0, 2, "mp") == 0 && base.compare(base.size() - 4, 4, ".map") == 0;
-  play_.Reset(renderer_.map(), renderer_.tiles(), renderer_.PlayTiming(), !multiplayer);
-  Log(play_.note());
+  skirmish_applied_ = false;
+  if (multiplayer && skirmish_enabled_) {
+    skirmish_setup_ = PrepareSkirmishMap(renderer_.EditMap(), skirmish_opponents_);
+    skirmish_applied_ = true;
+    play_.Reset(renderer_.map(), renderer_.tiles(), renderer_.PlayTiming(), false);
+    play_.BeginSkirmish(skirmish_setup_, skirmish_seed_, skirmish_variance_, skirmish_ai_player_);
+  } else {
+    play_.Reset(renderer_.map(), renderer_.tiles(), renderer_.PlayTiming(), !multiplayer);
+    Log(play_.note());
+  }
   Log("map " + std::to_string(renderer_.map().width) + "x" + std::to_string(renderer_.map().height) + " " +
       renderer_.map().tileset + (renderer_.map().night ? " night" : " day") + " \"" + renderer_.map().title + "\"");
   return {};
+}
+
+void MapSession::SetSkirmish(int opponents, int variance, bool ai_player, uint32_t seed) {
+  skirmish_enabled_ = true;
+  skirmish_opponents_ = opponents;
+  skirmish_variance_ = variance;
+  skirmish_ai_player_ = ai_player;
+  skirmish_seed_ = seed;
+}
+
+void MapSession::ClearSkirmish() {
+  skirmish_enabled_ = false;
+  skirmish_applied_ = false;
+  skirmish_ai_player_ = false;
 }
 
 std::string MapSession::OpenListed(int view_w, int view_h) {
