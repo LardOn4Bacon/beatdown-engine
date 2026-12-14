@@ -73,8 +73,15 @@ if grep -q 'skirmish seed=' "$camp_a"; then
   echo "campaign run logged a skirmish seed" >&2
   exit 1
 fi
-diff -u <(grep -E 'result |objective |gangs |cash ' "$camp_a") \
-        <(grep -E 'result |objective |gangs |cash ' "$camp_b")
+# diffutils is not in the Fedora aarch64 build image.
+camp_lines_a=$(grep -E 'result |objective |gangs |cash ' "$camp_a")
+camp_lines_b=$(grep -E 'result |objective |gangs |cash ' "$camp_b")
+if [ "$camp_lines_a" != "$camp_lines_b" ]; then
+  echo "campaign logs differ under --seed" >&2
+  printf '%s\n' "$camp_lines_a" >&2
+  printf '%s\n' "$camp_lines_b" >&2
+  exit 1
+fi
 
 here=$(cd "$(dirname "$0")" && pwd)
 run "$log" --menu-script "$here/menu_skirmish.txt"
