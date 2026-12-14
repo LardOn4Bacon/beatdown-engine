@@ -52,4 +52,44 @@ ScaleResult ScaleForMode(int window_w, int window_h, int base_w, int base_h, int
   return result;
 }
 
+namespace {
+
+float ToDrawable(float window_coord, int window_span, int drawable_span) {
+  if (window_span <= 0 || drawable_span <= 0) {
+    return window_coord;
+  }
+  return window_coord * static_cast<float>(drawable_span) / static_cast<float>(window_span);
+}
+
+float ToWindow(float drawable_coord, int window_span, int drawable_span) {
+  if (window_span <= 0 || drawable_span <= 0) {
+    return drawable_coord;
+  }
+  return drawable_coord * static_cast<float>(window_span) / static_cast<float>(drawable_span);
+}
+
+int ViewScale(const ViewTransform& view) { return view.dest.scale > 0 ? view.dest.scale : 1; }
+
+} // namespace
+
+LogicalPoint WindowToLogical(float window_x, float window_y, const ViewTransform& view) {
+  const float drawable_x = ToDrawable(window_x, view.window_w, view.drawable_w);
+  const float drawable_y = ToDrawable(window_y, view.window_h, view.drawable_h);
+  const float scale = static_cast<float>(ViewScale(view));
+  LogicalPoint point;
+  point.x = (drawable_x - static_cast<float>(view.dest.x)) / scale;
+  point.y = (drawable_y - static_cast<float>(view.dest.y)) / scale;
+  return point;
+}
+
+LogicalPoint LogicalToWindow(float logical_x, float logical_y, const ViewTransform& view) {
+  const float scale = static_cast<float>(ViewScale(view));
+  const float drawable_x = logical_x * scale + static_cast<float>(view.dest.x);
+  const float drawable_y = logical_y * scale + static_cast<float>(view.dest.y);
+  LogicalPoint point;
+  point.x = ToWindow(drawable_x, view.window_w, view.drawable_w);
+  point.y = ToWindow(drawable_y, view.window_h, view.drawable_h);
+  return point;
+}
+
 } // namespace bd

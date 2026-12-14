@@ -28,6 +28,9 @@ struct Options {
   int sim_ticks = 0;
   int debug_every = 0;
   bool windowed = false;
+  // --scale / BEATDOWN_SCALE. 0 is fit. Unset keeps the saved scale mode.
+  bool scale_set = false;
+  int scale = 0;
   bool viewer = false;
   bool frame_set = false;
   bool camera_set = false;

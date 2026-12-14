@@ -45,7 +45,7 @@ class Input {
   Input& operator=(const Input&) = delete;
 
   void SetCursorEnabled(bool enabled);
-  void SetViewport(const ScaleResult& viewport);
+  void SetView(const ViewTransform& view);
   void SetScriptPad(const ScriptPad& pad);
   void HandleEvent(const SDL_Event& event);
   FrameInput EndFrame(float dt);
@@ -59,6 +59,7 @@ class Input {
 
   void OpenIndex(int index);
   void RemoveInstance(SDL_JoystickID id);
+  void ApplyPointer(int x, int y);
   SDL_GameController* Active() const;
   float AxisUnit(int axis) const;
   bool SourceDown(const Resolved& source) const;
@@ -74,7 +75,7 @@ class Input {
   bool was_down_[static_cast<int>(Action::Count)]{};
   bool cursor_enabled_ = true;
   ScriptPad script_{};
-  ScaleResult viewport_{};
+  ViewTransform view_{};
   int base_w_ = 640;
   int base_h_ = 480;
 };

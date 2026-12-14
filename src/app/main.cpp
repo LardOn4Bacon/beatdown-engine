@@ -10,7 +10,7 @@ namespace {
 
 void PrintUsage() {
   std::cerr
-      << "Usage: beatdown [--data DIR] [--windowed] [--headless] [--frames N]\n"
+      << "Usage: beatdown [--data DIR] [--windowed] [--scale N|fit] [--headless] [--frames N]\n"
       << "                [--screenshot FILE] [--base 640x480|800x600] [--bindings FILE]\n"
       << "                [--viewer] [--sprite PATH] [--frame N] [--sheet FILE]\n"
       << "                [--map PATH] [--camera X,Y] [--overview FILE] [--overview-scale N]\n"
@@ -60,6 +60,23 @@ bool ParseCamera(const std::string& text, int& x, int& y) {
   return one(text.substr(0, comma), x) && one(text.substr(comma + 1), y);
 }
 
+bool ParseScaleArg(const std::string& text, int& mode) {
+  if (text == "fit" || text == "FIT") {
+    mode = 0;
+    return true;
+  }
+  if (text.empty()) {
+    return false;
+  }
+  char* end = nullptr;
+  const long parsed = std::strtol(text.c_str(), &end, 10);
+  if (end == text.c_str() || *end != '\0' || parsed < 0 || parsed > 64) {
+    return false;
+  }
+  mode = static_cast<int>(parsed);
+  return true;
+}
+
 bool ParseBase(const std::string& text, int& width, int& height) {
   if (text == "640x480") {
     width = 640;
@@ -98,6 +115,13 @@ int main(int argc, char** argv) {
       options.headless = true;
     } else if (arg == "--windowed") {
       options.windowed = true;
+    } else if (arg == "--scale") {
+      const std::string value = need("--scale");
+      if (!ParseScaleArg(value, options.scale)) {
+        bd::Log("--scale needs fit or an integer from 0 to 64 (0 is fit)");
+        return 2;
+      }
+      options.scale_set = true;
     } else if (arg == "--frames") {
       const std::string value = need("--frames");
       char* end = nullptr;
@@ -237,6 +261,17 @@ int main(int argc, char** argv) {
   if (!options.audio_test.empty() && !options.video_test.empty()) {
     bd::Log("--audio-test and --video-test are separate");
     return 2;
+  }
+  if (!options.scale_set) {
+    if (const char* env = std::getenv("BEATDOWN_SCALE")) {
+      if (env[0] != '\0') {
+        if (!ParseScaleArg(env, options.scale)) {
+          bd::Log("BEATDOWN_SCALE needs fit or an integer from 0 to 64 (0 is fit)");
+          return 2;
+        }
+        options.scale_set = true;
+      }
+    }
   }
   if (options.headless && options.windowed) {
     bd::Log("headless ignores --windowed");

@@ -532,6 +532,10 @@ int Run(const Options& options) {
   }
   Shell shell;
   shell.Attach(payload);
+  if (options.scale_set) {
+    shell.SetScaleMode(options.scale);
+    Log(std::string("scale override ") + (options.scale <= 0 ? "fit" : std::to_string(options.scale) + "x"));
+  }
   maps.show_fps = shell.show_fps();
   MissionWatch watch;
   bool watching = false;
@@ -662,6 +666,23 @@ int Run(const Options& options) {
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
   }
 
+  // KDE at 1.5x reports the 1920x1080 panel as a 1280x720 desktop. SDL 2.32
+  // (the bundled build) already implements Wayland fractional scale:
+  // SDL_WINDOW_ALLOW_HIGHDPI makes the backbuffer the physical size, and
+  // SDL_GetWindowSize stays in logical points. SDL_HINT_VIDEO_WAYLAND_SCALE_TO_DISPLAY
+  // is not in SDL 2.32. It is an SDL3 / sdl2-compat hint that, when set to 1,
+  // hides the compositor scale from DPI-aware clients. 0 keeps that scale
+  // visible on sdl2-compat. Real SDL 2.32 ignores the unknown hint.
+  // libdecor stays allowed so a --windowed session on a compositor without
+  // server-side decorations still gets a frame. Fullscreen does not use it.
+  SDL_SetHint("SDL_VIDEO_WAYLAND_SCALE_TO_DISPLAY", "0");
+#ifdef SDL_HINT_VIDEO_WAYLAND_ALLOW_LIBDECOR
+  SDL_SetHint(SDL_HINT_VIDEO_WAYLAND_ALLOW_LIBDECOR, "1");
+#else
+  SDL_SetHint("SDL_VIDEO_WAYLAND_ALLOW_LIBDECOR", "1");
+#endif
+  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
+
   SdlSession session;
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_AUDIO) != 0) {
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
@@ -673,11 +694,9 @@ int Run(const Options& options) {
   session.ok = true;
   Log(std::string("video driver: ") + SDL_GetCurrentVideoDriver());
 
-  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
-
   int window_w = options.base_w;
   int window_h = options.base_h;
-  Uint32 window_flags = SDL_WINDOW_SHOWN;
+  Uint32 window_flags = SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI;
   if (options.headless) {
     window_w = options.base_w;
     window_h = options.base_h;
@@ -798,7 +817,12 @@ int Run(const Options& options) {
   HoldAxis sprite_axis;
   HoldAxis frame_axis;
   HoldAxis list_axis;
-  bool logged_scale = false;
+  int logged_window_w = -1;
+  int logged_window_h = -1;
+  int logged_drawable_w = -1;
+  int logged_drawable_h = -1;
+  int logged_scale = -1;
+  int logged_mode = -2;
   double render_ms = 0;
   int64_t map_time_ms = options.anim_time_set ? options.anim_time_ms : 0;
 
@@ -886,6 +910,55 @@ int Run(const Options& options) {
       fps = 1.0 / dt;
     }
 
+    int window_pixels_w = 0;
+    int window_pixels_h = 0;
+    SDL_GetWindowSize(window, &window_pixels_w, &window_pixels_h);
+    int renderer_w = 0;
+    int renderer_h = 0;
+    const bool have_renderer =
+        SDL_GetRendererOutputSize(renderer, &renderer_w, &renderer_h) == 0 && renderer_w > 0 && renderer_h > 0;
+    int gl_w = 0;
+    int gl_h = 0;
+    SDL_GL_GetDrawableSize(window, &gl_w, &gl_h);
+    int drawable_w = window_pixels_w;
+    int drawable_h = window_pixels_h;
+    if (gl_w > 0 && gl_h > 0 && (!have_renderer || gl_w > renderer_w || gl_h > renderer_h)) {
+      // The renderer can report the logical window until the high-DPI
+      // backbuffer is in use. The GL drawable is the physical size.
+      drawable_w = gl_w;
+      drawable_h = gl_h;
+    } else if (have_renderer) {
+      drawable_w = renderer_w;
+      drawable_h = renderer_h;
+    }
+    const int scale_mode = shell.scale_mode();
+    const ScaleResult scale = ScaleForMode(drawable_w, drawable_h, options.base_w, options.base_h, scale_mode);
+    if (window_pixels_w != logged_window_w || window_pixels_h != logged_window_h || drawable_w != logged_drawable_w ||
+        drawable_h != logged_drawable_h || scale.scale != logged_scale || scale_mode != logged_mode) {
+      std::string mode_text = scale_mode <= 0 ? "fit" : std::to_string(scale_mode);
+      if (scale_mode > 0 && scale.scale != scale_mode) {
+        mode_text += " clamped";
+      }
+      Log("logical " + std::to_string(options.base_w) + "x" + std::to_string(options.base_h) + " window " +
+          std::to_string(window_pixels_w) + "x" + std::to_string(window_pixels_h) + " drawable " +
+          std::to_string(drawable_w) + "x" + std::to_string(drawable_h) + " scale " + std::to_string(scale.scale) +
+          " mode " + mode_text + " dest " + std::to_string(scale.w) + "x" + std::to_string(scale.h) + " at " +
+          std::to_string(scale.x) + "," + std::to_string(scale.y) + " nearest");
+      logged_window_w = window_pixels_w;
+      logged_window_h = window_pixels_h;
+      logged_drawable_w = drawable_w;
+      logged_drawable_h = drawable_h;
+      logged_scale = scale.scale;
+      logged_mode = scale_mode;
+    }
+    ViewTransform view_transform;
+    view_transform.window_w = window_pixels_w;
+    view_transform.window_h = window_pixels_h;
+    view_transform.drawable_w = drawable_w;
+    view_transform.drawable_h = drawable_h;
+    view_transform.dest = scale;
+    input.SetView(view_transform);
+
     SDL_Event event;
     bool skip_key = false;
     while (SDL_PollEvent(&event)) {
@@ -900,21 +973,6 @@ int Run(const Options& options) {
       }
       input.HandleEvent(event);
     }
-
-    int output_w = 0;
-    int output_h = 0;
-    if (SDL_GetRendererOutputSize(renderer, &output_w, &output_h) != 0 || output_w <= 0 || output_h <= 0) {
-      SDL_GetWindowSize(window, &output_w, &output_h);
-    }
-    const ScaleResult scale = ScaleForMode(output_w, output_h, options.base_w, options.base_h, shell.scale_mode());
-    if (!logged_scale) {
-      Log("logical " + std::to_string(options.base_w) + "x" + std::to_string(options.base_h) + " window " +
-          std::to_string(output_w) + "x" + std::to_string(output_h) + " scale " + std::to_string(scale.scale) +
-          " dest " + std::to_string(scale.w) + "x" + std::to_string(scale.h) + " at " + std::to_string(scale.x) +
-          "," + std::to_string(scale.y) + " nearest");
-      logged_scale = true;
-    }
-    input.SetViewport(scale);
 
     const bool shell_up = shell.screen != ShellScreen::Hidden;
     const bool ui = osk.open || menu.open || viewer.open || maps.listing || shell_up;
