@@ -363,3 +363,12 @@ set_tests_properties(script_movies pause_music PROPERTIES
 )
 set_tests_properties(video_movies PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
 set_tests_properties(video_name PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
+add_test(NAME headless_drivers
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/headless_drivers.sh
+    ${CMAKE_SOURCE_DIR}/launch-beatdown.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+)
+set_tests_properties(headless_drivers PROPERTIES
+  DEPENDS gen_fixtures
+)
