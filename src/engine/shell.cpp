@@ -2,6 +2,7 @@
 
 #include "engine/datadir.hpp"
 #include "engine/font.hpp"
+#include "engine/skirmish.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -25,7 +26,8 @@ constexpr int kActName = 7;
 constexpr int kActBegin = 8;
 constexpr int kActBrief = 9;
 constexpr int kActMap = 10;
-constexpr int kActGangs = 11;
+constexpr int kActOpponents = 11;
+constexpr int kActPredict = 22;
 constexpr int kActSkirmishStart = 12;
 constexpr int kActFps = 13;
 constexpr int kActMusic = 18;
@@ -259,6 +261,41 @@ bool Shell::OpenBriefing(const std::string& path, int mission, PlayKind kind, Sh
   return true;
 }
 
+int Shell::MapOpponentDefault() const {
+  // docs/rules/skirmish-setup.md section 2. Default is every opponent slot the
+  // map occupies, clamped to the menu's 1-3 range.
+  if (skirmish_.empty() || map_index_ < 0 || map_index_ >= static_cast<int>(skirmish_.size()) || root_.empty()) {
+    return 1;
+  }
+  const ResolvedPath file = ResolveDataFile(root_, skirmish_[static_cast<size_t>(map_index_)]);
+  if (!file.error.empty()) {
+    return 1;
+  }
+  const FileBytes bytes = ReadFileBytes(file.path);
+  if (!bytes.error.empty()) {
+    return 1;
+  }
+  const Result<MissionMap> map = ParseMap(bytes.bytes.data(), bytes.bytes.size());
+  if (!map) {
+    return 1;
+  }
+  int count = SkirmishOpponentSlots(map.value);
+  if (count < 1) {
+    return 1;
+  }
+  if (count > 3) {
+    return 3;
+  }
+  return count;
+}
+
+int Shell::ShownOpponents() const {
+  if (opponents_ >= 1 && opponents_ <= 3) {
+    return opponents_;
+  }
+  return MapOpponentDefault();
+}
+
 std::vector<Shell::Item> Shell::Items() const {
   std::vector<Item> items;
   switch (screen) {
@@ -287,7 +324,8 @@ std::vector<Shell::Item> Shell::Items() const {
       } else {
         items.push_back({"MAP " + Upper(Clip(FileName(skirmish_[static_cast<size_t>(map_index_)]), 18)), kActMap});
       }
-      items.push_back({"GANGS " + std::to_string(gangs_), kActGangs});
+      items.push_back({"OPPONENTS " + std::to_string(ShownOpponents()), kActOpponents});
+      items.push_back({std::string("PREDICT ") + SkirmishPredictName(predict_), kActPredict});
       items.push_back({"START", kActSkirmishStart});
       break;
     case ShellScreen::Options:
@@ -377,16 +415,31 @@ void Shell::Adjust(int dir) {
     Nudge(items[static_cast<size_t>(index_)].action, dir);
     return;
   }
+  // D-pad left/right and the left stick both arrive here (app.cpp). Same as options.
   if (items[static_cast<size_t>(index_)].action == kActMap && !skirmish_.empty()) {
     const int count = static_cast<int>(skirmish_.size());
     map_index_ = (map_index_ + dir + count) % count;
-  } else if (items[static_cast<size_t>(index_)].action == kActGangs) {
-    gangs_ += dir;
-    if (gangs_ < 1) {
-      gangs_ = 4;
-    } else if (gangs_ > 4) {
-      gangs_ = 1;
+    // A new map's default is every opponent slot that map occupies.
+    opponents_ = -1;
+    Note("skirmish map=" + skirmish_[static_cast<size_t>(map_index_)]);
+  } else if (items[static_cast<size_t>(index_)].action == kActOpponents) {
+    int count = ShownOpponents() + dir;
+    if (count < 1) {
+      count = 3;
+    } else if (count > 3) {
+      count = 1;
     }
+    opponents_ = count;
+    Note("skirmish opponents=" + std::to_string(opponents_));
+  } else if (items[static_cast<size_t>(index_)].action == kActPredict) {
+    int next = predict_ + (dir < 0 ? -1 : 1);
+    if (next < static_cast<int>(SkirmishPredict::Steady)) {
+      next = static_cast<int>(SkirmishPredict::Wild);
+    } else if (next > static_cast<int>(SkirmishPredict::Wild)) {
+      next = static_cast<int>(SkirmishPredict::Steady);
+    }
+    predict_ = next;
+    Note(std::string("skirmish predict=") + SkirmishPredictName(predict_));
   }
 }
 
@@ -468,6 +521,7 @@ void Shell::SetResult(MissionEnd end, int tick, int score) {
   result_end_ = end;
   result_tick_ = tick;
   result_score_ = score;
+  Note(std::string("end screen ") + (end == MissionEnd::Win ? "WIN" : "LOSS"));
   if (kind_ == PlayKind::Campaign && mission_ > 0 && mission_ == profile_.next) {
     if (end == MissionEnd::Win) {
       profile_ = ApplyMissionResult(profile_, end, score);
@@ -532,17 +586,18 @@ ShellCommand Shell::Confirm() {
       command.path = path_;
       command.mission = mission_;
       command.multiplayer = kind_ == PlayKind::Skirmish || IsMultiplayerMap(path_);
-      command.gangs = gangs_;
+      command.opponents = opponents_ >= 1 && opponents_ <= 3 ? opponents_ : -1;
+      command.predict = predict_;
       if (kind_ == PlayKind::Skirmish) {
-        // TODO(docs/formats/map-objects.md, docs/rules/economy.md): the exe
-        // rewrites the eliminate flags for other players, and nothing in the
-        // specs says where gang +0x2c is set. The gang count is recorded.
-        // mp*.map stays on milestone 6's no-AI behaviour.
-        Note("skirmish map=" + path_ + " gangs=" + std::to_string(gangs_) + " ai=0");
+        // docs/rules/skirmish-setup.md section 3, plus the computer-opponent
+        // deviation in docs/engine/skirmish-ai.md. -1 keeps every occupied slot.
+        Note("skirmish map=" + path_ + " opponents=" + std::to_string(command.opponents) +
+             " predict=" + SkirmishPredictName(command.predict));
       }
       break;
     case kActMap:
-    case kActGangs:
+    case kActOpponents:
+    case kActPredict:
       break;
     case kActSkirmishStart:
       if (skirmish_.empty()) {
@@ -687,7 +742,7 @@ void Shell::Draw(Framebuffer& fb, int cursor_x, int cursor_y) {
     }
     body = static_cast<int>(lines.size()) * 10;
   } else if (screen == ShellScreen::Result) {
-    heading = result_end_ == MissionEnd::Win ? "WIN" : "LOSE";
+    heading = result_end_ == MissionEnd::Win ? "WIN" : "LOSS";
   } else if (screen == ShellScreen::Ending) {
     heading = "CAMPAIGN COMPLETE";
   } else if (screen == ShellScreen::Pause) {

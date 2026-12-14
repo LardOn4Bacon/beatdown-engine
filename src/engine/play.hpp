@@ -5,6 +5,7 @@
 #include "engine/framebuffer.hpp"
 #include "engine/mapfile.hpp"
 #include "engine/sfx.hpp"
+#include "engine/skirmish.hpp"
 #include "engine/units.hpp"
 
 #include <array>
@@ -153,6 +154,10 @@ class Playfield {
   // rival_ai is single-player mission start: gangs 1-4 are computer-run.
   // Multiplayer maps (docs/formats/cpg.md, mp*.map) pass false.
   void Reset(const MissionMap& map, const Tileset& tiles, const UnitTiming& timing, bool rival_ai = true);
+  // docs/rules/skirmish-setup.md sections 3 and 5, after Reset has copied the
+  // records. Unoccupied gangs are freed. Computer opponents are the deviation
+  // in docs/engine/skirmish-ai.md and are off unless setup.deviation is set.
+  void BeginSkirmish(const SkirmishSetup& setup);
   void Tick(int64_t dt_ms);
 
   void Click(int world_x, int world_y, bool add);
@@ -210,6 +215,10 @@ class Playfield {
   int computer_gangs() const;
   // Gang block +0x2c. True for gangs 1-4 after a single-player mission start.
   bool computer_run(int gang) const;
+  bool skirmish_active() const { return skirmish_; }
+  const std::string& skirmish_log() const { return skirmish_log_; }
+  const std::string& skirmish_decisions() const { return variance_.decisions(); }
+  uint64_t skirmish_decision_hash() const { return variance_.decision_hash(); }
   uint32_t seed() const { return rng_; }
   int64_t now() const { return now_; }
   bool running(int slot) const;
@@ -395,6 +404,9 @@ class Playfield {
   bool PathToward(int slot, int cell_x, int cell_y);
   void CloseIn(int slot);
   void GangAI(int slot);
+  // True only for a skirmish computer gang. Campaign gangs leave this false.
+  bool VarianceUnit(int slot) const;
+  void FlushVariance();
   void CopAI(int slot);
   void NeutralAI(int slot);
   void FollowRoute(int slot);
@@ -435,6 +447,10 @@ class Playfield {
   int last_order_y_ = -1;
   bool have_order_ = false;
   uint32_t rng_ = 1;
+  bool skirmish_ = false;
+  SkirmishAiVariance variance_{};
+  std::string skirmish_log_;
+  size_t skirmish_logged_ = 0;
   std::string note_;
   SfxFn sfx_fn_ = nullptr;
   void* sfx_user_ = nullptr;

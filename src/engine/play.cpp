@@ -1,5 +1,7 @@
 #include "engine/play.hpp"
 
+#include "engine/log.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -233,6 +235,12 @@ void DrawPathMarks(Framebuffer& fb, int camera_x, int camera_y, const std::vecto
 }
 
 void Playfield::Reset(const MissionMap& map, const Tileset& tiles, const UnitTiming& timing, bool rival_ai) {
+  // Campaign and direct maps never arm the skirmish stream. Clearing it here
+  // does not draw a random number.
+  variance_.Clear();
+  skirmish_ = false;
+  skirmish_log_.clear();
+  skirmish_logged_ = 0;
   timing_ = timing;
   width_ = std::max(0, static_cast<int>(map.width));
   height_ = std::max(0, static_cast<int>(map.height));
@@ -336,6 +344,102 @@ void Playfield::Reset(const MissionMap& map, const Tileset& tiles, const UnitTim
   rng_ = 1;
   note_ = "path: docs/rules/pathing.md. combat: docs/rules/combat.md (splash is centre+N+NE+E). "
           "economy: docs/rules/economy.md. ai: docs/rules/ai.md. tick 16 ms, seed 1.";
+}
+
+void Playfield::FlushVariance() {
+  const std::string& decisions = variance_.decisions();
+  if (decisions.size() <= skirmish_logged_) {
+    return;
+  }
+  const std::string fresh = decisions.substr(skirmish_logged_);
+  skirmish_logged_ = decisions.size();
+  skirmish_log_ += fresh;
+  size_t at = 0;
+  while (at < fresh.size()) {
+    size_t end = fresh.find('\n', at);
+    if (end == std::string::npos) {
+      end = fresh.size();
+    }
+    const std::string line = fresh.substr(at, end - at);
+    if (!line.empty()) {
+      Log(line);
+    }
+    if (end >= fresh.size()) {
+      break;
+    }
+    at = end + 1;
+  }
+}
+
+bool Playfield::VarianceUnit(int slot) const {
+  // docs/engine/skirmish-ai.md. False for every campaign gang, so GangAI and
+  // FollowRoute keep the ai.md path and do not touch this generator.
+  if (!variance_.active() || slot < 0 || slot >= 128) {
+    return false;
+  }
+  const Actor& actor = actors_[static_cast<size_t>(slot)];
+  if (actor.owner < 0 || actor.owner >= kSkirmishGangs) {
+    return false;
+  }
+  return gangs_[static_cast<size_t>(actor.owner)].computer != 0;
+}
+
+void Playfield::BeginSkirmish(const SkirmishSetup& setup) {
+  skirmish_ = true;
+  skirmish_log_ = setup.log;
+  if (!skirmish_log_.empty() && skirmish_log_.back() != '\n') {
+    skirmish_log_ += '\n';
+  }
+  // docs/rules/skirmish-setup.md section 3. Free every gang 0-3 that no one
+  // occupies. State 0xFE is the unused marker. The record's money, hp and ammo
+  // were already copied by Reset and are left alone on the gangs we keep.
+  for (int gang = 0; gang < kSkirmishGangs; ++gang) {
+    if (setup.occupied[gang]) {
+      continue;
+    }
+    const int begin = gang * kSkirmishGangSlots;
+    for (int slot = begin; slot < begin + kSkirmishGangSlots && slot < static_cast<int>(actors_.size()); ++slot) {
+      Actor& actor = actors_[static_cast<size_t>(slot)];
+      if (!actor.used && !actor.seen) {
+        continue;
+      }
+      if (actor.used && actor.owner >= 0 && actor.owner < kSkirmishGangs) {
+        Gang& block = gangs_[static_cast<size_t>(actor.owner)];
+        if (block.alive > 0) {
+          block.alive -= 1;
+        }
+        if (block.ever > 0) {
+          block.ever -= 1;
+        }
+      }
+      actor.used = false;
+      actor.seen = false;
+      actor.player = false;
+      actor.selected = false;
+      actor.hp = 0;
+      actor.order = 0;
+      actor.attacking = false;
+      actor.path.clear();
+      actor.stepping = false;
+      actor.waiting = false;
+      actor.state = 0xFE;
+    }
+    // Counter zeroing only when the eliminate flag is on (section 3).
+    if (setup.zero_counters) {
+      gangs_[static_cast<size_t>(gang)].ever = 0;
+      gangs_[static_cast<size_t>(gang)].alive = 0;
+    }
+    gangs_[static_cast<size_t>(gang)].computer = 0;
+  }
+  for (int gang = 0; gang < static_cast<int>(gangs_.size()) && gang < 5; ++gang) {
+    gangs_[static_cast<size_t>(gang)].computer = setup.computer[gang] ? 1 : 0;
+  }
+  // Section 5 sets gang 4. The deviation sets the kept opponent gangs.
+  // The session seed drives both this idle-pause generator and the variance
+  // stream. Campaign Reset leaves rng_ at 1 and never reaches this line.
+  rng_ = setup.seed;
+  variance_.Arm(setup);
+  note_ += " skirmish: docs/rules/skirmish-setup.md seed " + std::to_string(setup.seed) + ".";
 }
 
 bool Playfield::Selectable(const Actor& actor) const {

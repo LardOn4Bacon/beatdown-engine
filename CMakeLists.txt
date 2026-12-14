@@ -75,6 +75,7 @@ add_library(beatdown_engine STATIC
   src/engine/play_fight.cpp
   src/engine/script.cpp
   src/engine/campaign.cpp
+  src/engine/skirmish.cpp
   src/engine/shell.cpp
   src/engine/sfx.cpp
   src/engine/pcm.cpp
@@ -104,7 +105,7 @@ enable_testing()
 add_executable(gen_fixtures tests/gen_fixtures.cpp)
 target_include_directories(gen_fixtures PRIVATE ${CMAKE_SOURCE_DIR}/tests)
 
-add_executable(beatdown_tests tests/test_engine.cpp tests/test_formats.cpp tests/test_units.cpp tests/test_play.cpp tests/test_fight.cpp tests/test_mission.cpp tests/test_media.cpp)
+add_executable(beatdown_tests tests/test_engine.cpp tests/test_formats.cpp tests/test_units.cpp tests/test_play.cpp tests/test_fight.cpp tests/test_mission.cpp tests/test_media.cpp tests/test_skirmish.cpp)
 target_include_directories(beatdown_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
 target_link_libraries(beatdown_tests PRIVATE beatdown_engine)
 target_compile_definitions(beatdown_tests PRIVATE
@@ -311,6 +312,35 @@ add_test(NAME mission_menu
 set_tests_properties(mission_win mission_lose mission_menu PROPERTIES
   DEPENDS gen_fixtures
   ENVIRONMENT "SDL_VIDEODRIVER=dummy"
+)
+add_test(NAME skirmish_spec
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/skirmish_run.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    spec
+)
+add_test(NAME skirmish_auto
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/skirmish_run.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    auto
+)
+add_test(NAME skirmish_seed
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/skirmish_run.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    seed
+)
+add_test(NAME skirmish_menu
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/skirmish_run.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    menu
+    ${CMAKE_SOURCE_DIR}/tests/menu_skirmish.txt
+)
+set_tests_properties(skirmish_spec skirmish_auto skirmish_seed skirmish_menu PROPERTIES
+  DEPENDS gen_fixtures
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
 )
 add_test(NAME cli_headless
   COMMAND beatdown

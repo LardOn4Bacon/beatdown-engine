@@ -891,6 +891,29 @@ inline std::string WriteCampaignFixtures(const std::filesystem::path& root) {
   mp.units.push_back(person(0, 2, 2, 0, 40, 0));
   mp.units.push_back(person(32, 5, 2, 1, 40, 0));
 
+  // Close gunmen so --ai-player can finish a fight. Blue and green exist so
+  // --skirmish-opponents 1 deletes them. Cash and ammo differ per gang.
+  auto fighter = [&](int slot, int cell_x, int cell_y, int owner, int hp, int ammo, int cash) {
+    SynthUnit unit = person(slot, cell_x, cell_y, owner, hp, cash);
+    unit.type = 9;
+    unit.ammo = static_cast<uint8_t>(ammo);
+    return unit;
+  };
+  SynthMap fight;
+  grid(fight, "MP FIGHT", "SKIRMISH");
+  fight.settings[0x00] = 1;
+  fight.settings[0x02] = 1;
+  fight.settings[0x03] = 1;
+  fight.settings[0x04] = 1;
+  fight.settings[0x05] = 1;
+  fight.units.push_back(fighter(0, 2, 2, 0, 12, 5, 4000));
+  fight.units.push_back(fighter(32, 3, 2, 1, 12, 9, 3700));
+  fight.units.push_back(fighter(64, 6, 4, 2, 40, 1, 100));
+  fight.units.push_back(fighter(96, 6, 5, 3, 40, 2, 200));
+  SynthUnit neutral = person(128, 2, 5, 4, 30, 15);
+  neutral.type = 11;
+  fight.units.push_back(neutral);
+
   if (const std::string err = WriteBytes(root / "maps" / "m1.map", MakeMap(first)); !err.empty()) {
     return err;
   }
@@ -898,6 +921,9 @@ inline std::string WriteCampaignFixtures(const std::filesystem::path& root) {
     return err;
   }
   if (const std::string err = WriteBytes(root / "maps" / "mp1.map", MakeMap(mp)); !err.empty()) {
+    return err;
+  }
+  if (const std::string err = WriteBytes(root / "maps" / "mpfight.map", MakeMap(fight)); !err.empty()) {
     return err;
   }
   if (const std::string err = WriteText(root / "res" / "beatdown.cfg",

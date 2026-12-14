@@ -1,5 +1,7 @@
 #include "engine/play.hpp"
 
+#include <array>
+
 #include "engine/font.hpp"
 #include "engine/log.hpp"
 
@@ -1100,7 +1102,14 @@ void Playfield::FollowRoute(int slot) {
     return;
   }
   const int index = std::clamp(actor.wp_index, 0, actor.wp_count - 1);
-  if (now_ - actor.route_timer < actor.wp_wait[static_cast<size_t>(index)]) {
+  int wait_ms = actor.wp_wait[static_cast<size_t>(index)];
+  // Non-original extra on the record wait. Inactive variance adds nothing,
+  // so a campaign route compares the record alone (docs/rules/ai.md section 3).
+  if (VarianceUnit(slot)) {
+    wait_ms += variance_.IdleExtra(slot, actor.owner, index);
+    FlushVariance();
+  }
+  if (now_ - actor.route_timer < wait_ms) {
     return;
   }
   int next = index;
@@ -1142,6 +1151,11 @@ void Playfield::GangAI(int slot) {
   if (!Alive(actor) || actor.order == 0x15) {
     return;
   }
+  // Non-original hold. docs/engine/skirmish-ai.md. Campaign variance is inactive,
+  // so this does not return and does not draw a random number.
+  if (VarianceUnit(slot) && variance_.Holding(slot, now_)) {
+    return;
+  }
   const int cls = timing_.ForType(actor.type).attack_class;
   const int see = cls == 5 ? kIllinatorPx : kShotRangePx;
   if (actor.order == 0x12) {
@@ -1155,13 +1169,22 @@ void Playfield::GangAI(int slot) {
       actor.target = -1;
       actor.attacking = false;
       actor.chase_hp = -1;
+      if (VarianceUnit(slot)) {
+        variance_.Release(slot);
+      }
       return;
     }
     const Actor& target = actors_[static_cast<size_t>(actor.target)];
     const bool los = !SightBlocked(actor.world_x, actor.world_y, target.world_x, target.world_y);
     if (WithinPx(actor, target, see) && los) {
+      // Jitter is timing only. Range, LOS and ammo stay the ai.md rules.
+      if (VarianceUnit(slot) && variance_.Delay(slot, actor.owner, now_, true)) {
+        FlushVariance();
+        return;
+      }
       actor.ammo = 20;
       BeginAttack(slot, actor.target, true);
+      FlushVariance();
       return;
     }
     // Counter starts at 1. Above 10 drops the order before another re-path.
@@ -1172,13 +1195,29 @@ void Playfield::GangAI(int slot) {
       actor.path_tries = 0;
       actor.chase_hp = -1;
       actor.attacking = false;
+      if (VarianceUnit(slot)) {
+        variance_.Release(slot);
+      }
       return;
     }
     actor.path_tries += 1;
+    if (VarianceUnit(slot) && variance_.Delay(slot, actor.owner, now_, false)) {
+      actor.path_tries -= 1;
+      FlushVariance();
+      return;
+    }
     PathToward(slot, target.world_x / kUnitSubcell, target.world_y / kUnitSubcell);
+    FlushVariance();
     return;
   }
   if (actor.order != 0) {
+    return;
+  }
+  // Non-original opening pause before the ai.md scan. Campaign returns above
+  // only for a real order, and never takes this branch.
+  if (VarianceUnit(slot) && !actor.stepping && actor.path.empty() && !actor.waiting &&
+      variance_.IdleGate(slot, actor.owner, now_)) {
+    FlushVariance();
     return;
   }
   int found = -1;
@@ -1220,7 +1259,40 @@ void Playfield::GangAI(int slot) {
       }
     }
   }
-  const int pick = found >= 0 ? found : mate;
+  int pick = found >= 0 ? found : mate;
+  // Non-original re-pick among the same valid targets the scan just accepted.
+  // The first slot stays the choice unless this gang's variance says otherwise.
+  if (VarianceUnit(slot) && found >= 0) {
+    std::array<int, 128> valid{};
+    int valid_count = 0;
+    for (int i = 0; i < 128; ++i) {
+      if (i == slot) {
+        continue;
+      }
+      const Actor& other = actors_[static_cast<size_t>(i)];
+      if (!Alive(other) || other.owner == actor.owner || !GangMember(i)) {
+        continue;
+      }
+      if (!WithinPx(actor, other, see)) {
+        continue;
+      }
+      if (SightBlocked(actor.world_x, actor.world_y, other.world_x, other.world_y)) {
+        continue;
+      }
+      valid[static_cast<size_t>(valid_count)] = i;
+      ++valid_count;
+    }
+    if (valid_count > 1 && variance_.RepickNow(slot, actor.owner)) {
+      const int index = variance_.Choose(valid_count, actor.owner);
+      const int alt = valid[static_cast<size_t>(index)];
+      if (alt != found) {
+        variance_.NoteRepick(slot, actor.owner, found, alt);
+        found = alt;
+        pick = alt;
+      }
+    }
+    FlushVariance();
+  }
   if (pick >= 0 && Alive(actors_[static_cast<size_t>(pick)])) {
     actor.ammo = 20;
     actor.target = pick;
@@ -1235,13 +1307,25 @@ void Playfield::GangAI(int slot) {
     if (actor.stepping) {
       CloseIn(slot);
     } else if (WithinPx(actor, target, see) && los) {
+      if (VarianceUnit(slot) && variance_.Delay(slot, actor.owner, now_, true)) {
+        FlushVariance();
+        return;
+      }
       BeginAttack(slot, pick, true);
     } else {
+      if (VarianceUnit(slot) && variance_.Delay(slot, actor.owner, now_, false)) {
+        // The first path has not happened yet. The next pass counts it as try 1.
+        actor.path_tries = 0;
+        FlushVariance();
+        return;
+      }
       PathToward(slot, target.world_x / kUnitSubcell, target.world_y / kUnitSubcell);
     }
+    FlushVariance();
     return;
   }
   FollowRoute(slot);
+  FlushVariance();
 }
 
 void Playfield::CopAI(int slot) {

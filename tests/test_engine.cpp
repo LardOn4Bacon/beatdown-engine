@@ -267,6 +267,7 @@ int TestPlay();
 int TestFight();
 int TestMission();
 int TestMedia();
+int TestSkirmish();
 
 void Phase(const char* name) {
   if (std::getenv("BEATDOWN_TEST_TRACE") == nullptr) {
@@ -303,6 +304,8 @@ int main() {
   g_failed += TestMission();
   Phase("media");
   g_failed += TestMedia();
+  Phase("skirmish");
+  g_failed += TestSkirmish();
   if (g_failed != 0) {
     std::cerr << g_failed << " check(s) failed\n";
     return 1;

@@ -31,7 +31,9 @@ struct ShellCommand {
   enum class Kind { None, Quit, OpenViewer, StartMission, CloseMission } kind = Kind::None;
   std::string path;
   int mission = 0;
-  int gangs = 0;
+  // -1: every opponent slot the map occupies. 0: spec delete. 1-3: keep that many.
+  int opponents = -1;
+  int predict = 1;
   bool multiplayer = false;
 };
 
@@ -94,6 +96,8 @@ class Shell {
   };
 
   std::vector<Item> Items() const;
+  int MapOpponentDefault() const;
+  int ShownOpponents() const;
   bool OpenBriefing(const std::string& path, int mission, PlayKind kind, ShellScreen back);
   void Save(const Profile& profile);
   void SaveOptions();
@@ -111,7 +115,9 @@ class Shell {
   Settings settings_{};
   int index_ = 0;
   int map_index_ = 0;
-  int gangs_ = 2;
+  // Menu values. opponents_ < 0 means "all slots this map occupies" (1-3).
+  int opponents_ = -1;
+  int predict_ = 1;
   std::vector<std::string> skirmish_;
 
   PlayKind kind_ = PlayKind::None;

@@ -18,6 +18,8 @@ void PrintUsage() {
       << "                [--anim-test FILE] [--anim-bank N] [--script FILE]\n"
       << "                [--sim-ticks N] [--debug-log N]\n"
       << "                [--mission NAME] [--menu-script FILE]\n"
+      << "                [--skirmish-opponents N] [--skirmish-predict steady|mixed|wild]\n"
+      << "                [--seed N] [--ai-player]\n"
       << "                [--music DIR] [--movies DIR] [--audio-test FILE] [--video-test NAME]\n"
       << "\n"
       << "Point --data at a folder of Beatdown files you legally own. The folder may be\n"
@@ -35,6 +37,8 @@ void PrintUsage() {
       << "          --map PATH --units on --headless --sim-ticks N --screenshot OUT\n"
       << "          --map PATH --headless --debug-log N --sim-ticks N\n"
       << "          --data DIR --mission NAME --headless --sim-ticks N\n"
+      << "          --data DIR --mission maps/mpX.map --skirmish-opponents N --seed S --headless --sim-ticks T\n"
+      << "          --data DIR --mission maps/mpX.map --ai-player --seed S --headless --sim-ticks T\n"
       << "          --data DIR --menu-script FILE --headless\n"
       << "          --audio-test OUT.wav\n"
       << "          --video-test NAME --frames N --screenshot OUT.png\n";
@@ -225,6 +229,41 @@ int main(int argc, char** argv) {
       options.menu_script = need("--menu-script");
     } else if (arg == "--mission") {
       options.mission = need("--mission");
+    } else if (arg == "--skirmish-opponents") {
+      const std::string value = need("--skirmish-opponents");
+      char* end = nullptr;
+      const long parsed = std::strtol(value.c_str(), &end, 10);
+      if (end == value.c_str() || *end != '\0' || parsed < 0 || parsed > 3) {
+        bd::Log("--skirmish-opponents needs an integer from 0 to 3");
+        return 2;
+      }
+      options.skirmish_opponents = static_cast<int>(parsed);
+      options.skirmish_opponents_set = true;
+    } else if (arg == "--skirmish-predict") {
+      const std::string value = need("--skirmish-predict");
+      if (value == "steady" || value == "STEADY") {
+        options.skirmish_predict = 0;
+      } else if (value == "mixed" || value == "MIXED") {
+        options.skirmish_predict = 1;
+      } else if (value == "wild" || value == "WILD") {
+        options.skirmish_predict = 2;
+      } else {
+        bd::Log("--skirmish-predict needs steady, mixed, or wild");
+        return 2;
+      }
+      options.skirmish_predict_set = true;
+    } else if (arg == "--seed") {
+      const std::string value = need("--seed");
+      char* end = nullptr;
+      const unsigned long parsed = std::strtoul(value.c_str(), &end, 10);
+      if (end == value.c_str() || *end != '\0' || parsed > 4294967295ul) {
+        bd::Log("--seed needs an integer from 0 to 4294967295");
+        return 2;
+      }
+      options.seed = static_cast<uint32_t>(parsed);
+      options.seed_set = true;
+    } else if (arg == "--ai-player") {
+      options.ai_player = true;
     } else if (arg == "--sim-ticks") {
       const std::string value = need("--sim-ticks");
       char* end = nullptr;
@@ -309,6 +348,12 @@ int main(int argc, char** argv) {
   }
   if ((options.units != bd::UnitMode::Auto || options.demo) && options.map.empty() && options.mission.empty()) {
     bd::Log("--units and --demo require --map or --mission");
+    PrintUsage();
+    return 2;
+  }
+  if ((options.skirmish_opponents_set || options.skirmish_predict_set || options.ai_player || options.seed_set) &&
+      options.mission.empty()) {
+    bd::Log("--skirmish-opponents, --skirmish-predict, --seed, and --ai-player require --mission");
     PrintUsage();
     return 2;
   }
