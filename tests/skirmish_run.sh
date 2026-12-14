@@ -43,7 +43,7 @@ case "$kind" in
     ;;
   auto)
     "$bin" --headless --data "$data" --mission maps/mpfight.map \
-      --ai-player --skirmish-opponents 1 --skirmish-predict mixed --seed 1 \
+      --ai-player --skirmish-opponents 1 --skirmish-predict mixed --skirmish-difficulty hard --seed 1 \
       --sim-ticks 2000 >"$log" 2>&1 \
       || { cat "$log" >&2; exit 1; }
     need 'skirmish setup opponents=1'
@@ -58,14 +58,14 @@ case "$kind" in
   seed)
     other=$(mktemp)
     "$bin" --headless --data "$data" --mission maps/mpfight.map \
-      --ai-player --skirmish-opponents 1 --skirmish-predict wild --seed 11 \
+      --ai-player --skirmish-opponents 1 --skirmish-predict wild --skirmish-difficulty hard --seed 11 \
       --sim-ticks 80 >"$log" 2>&1 || { cat "$log" >&2; exit 1; }
     "$bin" --headless --data "$data" --mission maps/mpfight.map \
-      --ai-player --skirmish-opponents 1 --skirmish-predict wild --seed 11 \
+      --ai-player --skirmish-opponents 1 --skirmish-predict wild --skirmish-difficulty hard --seed 11 \
       --sim-ticks 80 >"$other" 2>&1 || { cat "$other" >&2; exit 1; }
     third=$(mktemp)
     "$bin" --headless --data "$data" --mission maps/mpfight.map \
-      --ai-player --skirmish-opponents 1 --skirmish-predict wild --seed 12 \
+      --ai-player --skirmish-opponents 1 --skirmish-predict wild --skirmish-difficulty hard --seed 12 \
       --sim-ticks 80 >"$third" 2>&1 || { cat "$third" >&2; exit 1; }
     h1=$(ai_lines "$log" | sha256sum | awk '{print $1}')
     h2=$(ai_lines "$other" | sha256sum | awk '{print $1}')
@@ -100,7 +100,7 @@ case "$kind" in
       for predict in steady mixed wild; do
         "$bin" --headless --data "$data" --mission maps/mpfar.map \
           --ai-player --skirmish-opponents 3 --skirmish-predict "$predict" \
-          --seed "$seed" --sim-ticks 8000 >"$log" 2>&1 \
+          --skirmish-difficulty hard --seed "$seed" --sim-ticks 8000 >"$log" 2>&1 \
           || { echo "run failed seed=$seed predict=$predict" >&2; cat "$log" >&2; exit 1; }
         if ! grep -E -q 'end screen (WIN|LOSS)' "$log" || ! grep -E -q 'result (win|lose)' "$log"; then
           echo "no end seed=$seed predict=$predict" >&2
@@ -126,13 +126,13 @@ case "$kind" in
     other=$(mktemp)
     third=$(mktemp)
     "$bin" --headless --data "$data" --mission maps/mpfar.map \
-      --ai-player --skirmish-opponents 3 --skirmish-predict wild --seed 11 \
+      --ai-player --skirmish-opponents 3 --skirmish-predict wild --skirmish-difficulty hard --seed 11 \
       --sim-ticks 8000 >"$log" 2>&1 || { cat "$log" >&2; exit 1; }
     "$bin" --headless --data "$data" --mission maps/mpfar.map \
-      --ai-player --skirmish-opponents 3 --skirmish-predict wild --seed 11 \
+      --ai-player --skirmish-opponents 3 --skirmish-predict wild --skirmish-difficulty hard --seed 11 \
       --sim-ticks 8000 >"$other" 2>&1 || { cat "$other" >&2; exit 1; }
     "$bin" --headless --data "$data" --mission maps/mpfar.map \
-      --ai-player --skirmish-opponents 3 --skirmish-predict wild --seed 12 \
+      --ai-player --skirmish-opponents 3 --skirmish-predict wild --skirmish-difficulty hard --seed 12 \
       --sim-ticks 8000 >"$third" 2>&1 || { cat "$third" >&2; exit 1; }
     h1=$(state_of "$log" | sha256sum | awk '{print $1}')
     h2=$(state_of "$other" | sha256sum | awk '{print $1}')
@@ -158,7 +158,7 @@ case "$kind" in
     three=$(mktemp)
     run_menu() {
       "$bin" --headless --data "$data" --menu-script "$script" \
-        --seed "$1" --skirmish-opponents 3 --skirmish-predict wild \
+        --seed "$1" --skirmish-opponents 3 --skirmish-predict wild --skirmish-difficulty hard \
         --sim-ticks 400 >"$2" 2>&1 || { cat "$2" >&2; exit 1; }
     }
     run_menu 21 "$one"
@@ -202,6 +202,122 @@ case "$kind" in
       exit 1
     fi
     rm -f "$one" "$two" "$three"
+    ;;
+  difficulty)
+    # Human gang stands. Three computer gangs, mixed, seed 21. Length rises as
+    # the setting softens, and the local result goes from a loss to a win.
+    # Hard matches the hashes from before this setting existed.
+    state_of() {
+      grep -E 'skirmish-ai |result |sim now=|unit ' "$1" || true
+    }
+    run_diff() {
+      local diff=$1 seed=$2 out=$3 ticks=$4
+      "$bin" --headless --data "$data" --mission maps/mpfar.map \
+        --skirmish-opponents 3 --skirmish-predict mixed --skirmish-difficulty "$diff" \
+        --seed "$seed" --sim-ticks "$ticks" >"$out" 2>&1 || { cat "$out" >&2; exit 1; }
+    }
+    hard=$(mktemp)
+    normal=$(mktemp)
+    easy=$(mktemp)
+    hard2=$(mktemp)
+    normal2=$(mktemp)
+    easy2=$(mktemp)
+    run_diff hard 21 "$hard" 4000
+    run_diff hard 21 "$hard2" 4000
+    run_diff normal 21 "$normal" 4000
+    run_diff normal 21 "$normal2" 4000
+    run_diff easy 21 "$easy" 6000
+    run_diff easy 21 "$easy2" 6000
+    tick_of() { grep -E 'result ' "$1" | head -1 | sed -n 's/.*tick=\([0-9]*\).*/\1/p'; }
+    end_of() { grep -E 'result ' "$1" | head -1; }
+    ht=$(tick_of "$hard")
+    nt=$(tick_of "$normal")
+    et=$(tick_of "$easy")
+    echo "difficulty seed=21 mixed opponents=3 hard=$(end_of "$hard") normal=$(end_of "$normal") easy=$(end_of "$easy")"
+    if [ -z "$ht" ] || [ -z "$nt" ] || [ -z "$et" ]; then
+      echo "a difficulty run did not end" >&2
+      exit 1
+    fi
+    if [ "$ht" -ge "$nt" ] || [ "$nt" -ge "$et" ]; then
+      echo "match length did not rise as difficulty dropped ($ht $nt $et)" >&2
+      exit 1
+    fi
+    if ! grep -q 'result lose' "$hard" || ! grep -q 'result win' "$easy"; then
+      echo "outcome did not rise from hard loss to easy win" >&2
+      end_of "$hard" >&2
+      end_of "$normal" >&2
+      end_of "$easy" >&2
+      exit 1
+    fi
+    hh=$(state_of "$hard" | sha256sum | awk '{print $1}')
+    hh2=$(state_of "$hard2" | sha256sum | awk '{print $1}')
+    nh=$(state_of "$normal" | sha256sum | awk '{print $1}')
+    nh2=$(state_of "$normal2" | sha256sum | awk '{print $1}')
+    eh=$(state_of "$easy" | sha256sum | awk '{print $1}')
+    eh2=$(state_of "$easy2" | sha256sum | awk '{print $1}')
+    if [ -z "$hh" ] || [ "$hh" != "$hh2" ] || [ "$nh" != "$nh2" ] || [ "$eh" != "$eh2" ]; then
+      echo "same seed did not hash the same within a difficulty" >&2
+      echo "hard $hh $hh2" >&2
+      echo "normal $nh $nh2" >&2
+      echo "easy $eh $eh2" >&2
+      exit 1
+    fi
+    if [ "$hh" = "$nh" ] || [ "$nh" = "$eh" ]; then
+      echo "different difficulties produced the same hash" >&2
+      exit 1
+    fi
+    # Pre-change hashes. --ai-player, opponents 3, sim-ticks 8000, seed 11.
+    pin_mixed=3592e01aa26ab79b3d80e374d876a8a415d65fdd2e47e8476a01725712c75519
+    pin_wild=614bd219fdc6d3ce0dd5f27b2d6eb411fa5b1eda7fa20f526b8c0d8cb9d3d7d8
+    pinned=$(mktemp)
+    "$bin" --headless --data "$data" --mission maps/mpfar.map \
+      --ai-player --skirmish-opponents 3 --skirmish-predict mixed --skirmish-difficulty hard \
+      --seed 11 --sim-ticks 8000 >"$pinned" 2>&1 || { cat "$pinned" >&2; exit 1; }
+    got=$(state_of "$pinned" | sha256sum | awk '{print $1}')
+    if [ "$got" != "$pin_mixed" ]; then
+      echo "hard mixed seed 11 hash changed" >&2
+      echo "got $got" >&2
+      echo "pin $pin_mixed" >&2
+      exit 1
+    fi
+    "$bin" --headless --data "$data" --mission maps/mpfar.map \
+      --ai-player --skirmish-opponents 3 --skirmish-predict wild --skirmish-difficulty hard \
+      --seed 11 --sim-ticks 8000 >"$pinned" 2>&1 || { cat "$pinned" >&2; exit 1; }
+    got=$(state_of "$pinned" | sha256sum | awk '{print $1}')
+    if [ "$got" != "$pin_wild" ]; then
+      echo "hard wild seed 11 hash changed" >&2
+      echo "got $got" >&2
+      echo "pin $pin_wild" >&2
+      exit 1
+    fi
+    # CLI override through a menu script. The row is not touched; the flag wins.
+    if [ -n "${4:-}" ]; then
+      "$bin" --headless --data "$data" --menu-script "$4" \
+        --seed 21 --skirmish-opponents 3 --skirmish-predict mixed --skirmish-difficulty easy \
+        --sim-ticks 200 >"$log" 2>&1 || { cat "$log" >&2; exit 1; }
+      if ! grep -q 'difficulty=EASY' "$log"; then
+        echo "menu-script did not take --skirmish-difficulty" >&2
+        cat "$log" >&2
+        exit 1
+      fi
+    fi
+    if [ -n "${5:-}" ]; then
+      cfg=$(mktemp -d)
+      BEATDOWN_CONFIG_DIR="$cfg" "$bin" --headless --data "$data" --menu-script "$5" >"$log" 2>&1 \
+        || { cat "$log" >&2; exit 1; }
+      if ! grep -q 'skirmish difficulty=EASY' "$log"; then
+        echo "difficulty row did not step to easy" >&2
+        cat "$log" >&2
+        exit 1
+      fi
+      if ! grep -q 'skirmish_difficulty=easy' "$cfg/settings.cfg"; then
+        echo "difficulty was not saved" >&2
+        cat "$cfg/settings.cfg" >&2 || true
+        exit 1
+      fi
+      rm -rf "$cfg"
+    fi
+    rm -f "$hard" "$normal" "$easy" "$hard2" "$normal2" "$easy2" "$pinned"
     ;;
   *)
     echo "unknown skirmish kind $kind" >&2

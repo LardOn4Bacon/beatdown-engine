@@ -370,10 +370,12 @@ struct SeekRun {
   int hp[4]{};
 };
 
-SeekRun PlayFar(const bd::Tileset& tiles, const bd::MissionMap& map, uint32_t seed, int predict, int budget) {
+SeekRun PlayFar(const bd::Tileset& tiles, const bd::MissionMap& map, uint32_t seed, int predict, int budget,
+                int difficulty = static_cast<int>(bd::SkirmishDifficulty::Hard)) {
   bd::SkirmishRequest req;
   req.opponents = 3;
   req.predict = predict;
+  req.difficulty = difficulty;
   req.ai_player = true;
   req.seed = seed;
   Started match = Start(map, tiles, req);
@@ -417,6 +419,7 @@ void TestSeek() {
   bd::SkirmishRequest steady;
   steady.opponents = 3;
   steady.predict = static_cast<int>(bd::SkirmishPredict::Steady);
+  steady.difficulty = static_cast<int>(bd::SkirmishDifficulty::Hard);
   steady.ai_player = true;
   steady.seed = 1;
   Started hold = Start(map, tiles, steady);
@@ -479,6 +482,7 @@ void TestSeek() {
     bd::SkirmishRequest req;
     req.opponents = 1;
     req.predict = predict;
+    req.difficulty = static_cast<int>(bd::SkirmishDifficulty::Hard);
     req.ai_player = true;
     req.seed = 7;
     Started match = Start(pair, tiles, req);
@@ -493,6 +497,34 @@ void TestSeek() {
   CHECK(wild_log.find("decide=seek-idle") != std::string::npos);
 }
 
+void TestDifficulty() {
+  const bd::Tileset tiles = OpenTiles();
+  const bd::MissionMap map = FarMap();
+  const int hard = static_cast<int>(bd::SkirmishDifficulty::Hard);
+  const int normal = static_cast<int>(bd::SkirmishDifficulty::Normal);
+  const int easy = static_cast<int>(bd::SkirmishDifficulty::Easy);
+  const int predict = static_cast<int>(bd::SkirmishPredict::Mixed);
+  auto once = [&](int difficulty) { return PlayFar(tiles, map, 11, predict, 16000, difficulty); };
+  const SeekRun hard_a = once(hard);
+  const SeekRun hard_b = once(hard);
+  const SeekRun normal_run = once(normal);
+  const SeekRun easy_run = once(easy);
+  CHECK(hard_a.end == bd::MissionEnd::Win || hard_a.end == bd::MissionEnd::Lose);
+  CHECK(normal_run.end == bd::MissionEnd::Win || normal_run.end == bd::MissionEnd::Lose);
+  CHECK(easy_run.end == bd::MissionEnd::Win || easy_run.end == bd::MissionEnd::Lose);
+  CHECK(hard_a.tick == hard_b.tick);
+  CHECK(hard_a.log == hard_b.log);
+  CHECK(hard_a.tick < normal_run.tick);
+  CHECK(normal_run.tick < easy_run.tick);
+  CHECK(hard_a.log.find("decide=grace") == std::string::npos);
+  CHECK(hard_a.log.find("decide=seek-home") == std::string::npos);
+  CHECK(hard_a.log.find("decide=assist") == std::string::npos);
+  CHECK(normal_run.log.find("decide=grace") != std::string::npos);
+  CHECK(normal_run.log.find("difficulty=NORMAL") != std::string::npos);
+  CHECK(easy_run.log.find("difficulty=EASY") != std::string::npos);
+  CHECK(hard_a.log.find("difficulty=HARD") != std::string::npos);
+}
+
 } // namespace
 
 int TestSkirmish() {
@@ -501,5 +533,6 @@ int TestSkirmish() {
   TestSeedAndCampaign();
   TestCampaignPin();
   TestSeek();
+  TestDifficulty();
   return g_failed;
 }

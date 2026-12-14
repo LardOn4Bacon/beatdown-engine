@@ -28,6 +28,7 @@ constexpr int kActBrief = 9;
 constexpr int kActMap = 10;
 constexpr int kActOpponents = 11;
 constexpr int kActPredict = 22;
+constexpr int kActDifficulty = 23;
 constexpr int kActSkirmishStart = 12;
 constexpr int kActFps = 13;
 constexpr int kActMusic = 18;
@@ -140,6 +141,11 @@ void Shell::Attach(const std::string& data_root) {
   } else {
     settings_.show_fps = show_fps_;
   }
+  difficulty_ = static_cast<int>(SkirmishDifficulty::Normal);
+  if (settings_.skirmish_difficulty_set) {
+    difficulty_ = ClampSkirmishDifficulty(settings_.skirmish_difficulty);
+  }
+  settings_.skirmish_difficulty = difficulty_;
   progress_path_ = ProgressPath();
   std::string error;
   profile_ = LoadProgress(progress_path_, &error);
@@ -306,7 +312,10 @@ std::vector<Shell::Item> Shell::Items() const {
       items.push_back({"CONTINUE", kActContinue});
       items.push_back({"SKIRMISH", kActSkirmish});
       items.push_back({"OPTIONS", kActOptions});
-      items.push_back({"VIEWER", kActViewer});
+      // Palette and sprite browser. Hidden unless --debug / BEATDOWN_DEBUG.
+      if (debug_) {
+        items.push_back({"VIEWER", kActViewer});
+      }
       items.push_back({"QUIT", kActQuit});
       break;
     case ShellScreen::Campaign:
@@ -326,6 +335,7 @@ std::vector<Shell::Item> Shell::Items() const {
       }
       items.push_back({"OPPONENTS " + std::to_string(ShownOpponents()), kActOpponents});
       items.push_back({std::string("PREDICT ") + SkirmishPredictName(predict_), kActPredict});
+      items.push_back({std::string("DIFFICULTY ") + SkirmishDifficultyName(difficulty_), kActDifficulty});
       items.push_back({"START", kActSkirmishStart});
       break;
     case ShellScreen::Options:
@@ -375,6 +385,25 @@ void Shell::SetScaleMode(int mode) {
     mode = 0;
   }
   settings_.scale_mode = mode;
+}
+
+void Shell::SetDebug(bool enabled) { debug_ = enabled; }
+
+void Shell::CycleDifficulty(int dir) {
+  if (dir == 0) {
+    return;
+  }
+  int next = difficulty_ + (dir < 0 ? -1 : 1);
+  if (next < static_cast<int>(SkirmishDifficulty::Easy)) {
+    next = static_cast<int>(SkirmishDifficulty::Hard);
+  } else if (next > static_cast<int>(SkirmishDifficulty::Hard)) {
+    next = static_cast<int>(SkirmishDifficulty::Easy);
+  }
+  difficulty_ = next;
+  settings_.skirmish_difficulty = difficulty_;
+  settings_.skirmish_difficulty_set = true;
+  Note(std::string("skirmish difficulty=") + SkirmishDifficultyName(difficulty_));
+  SaveOptions();
 }
 
 void Shell::Nudge(int action, int dir) {
@@ -440,6 +469,8 @@ void Shell::Adjust(int dir) {
     }
     predict_ = next;
     Note(std::string("skirmish predict=") + SkirmishPredictName(predict_));
+  } else if (items[static_cast<size_t>(index_)].action == kActDifficulty) {
+    CycleDifficulty(dir);
   }
 }
 
@@ -588,16 +619,21 @@ ShellCommand Shell::Confirm() {
       command.multiplayer = kind_ == PlayKind::Skirmish || IsMultiplayerMap(path_);
       command.opponents = opponents_ >= 1 && opponents_ <= 3 ? opponents_ : -1;
       command.predict = predict_;
+      command.difficulty = difficulty_;
       if (kind_ == PlayKind::Skirmish) {
         // docs/rules/skirmish-setup.md section 3, plus the computer-opponent
         // deviation in docs/engine/skirmish-ai.md. -1 keeps every occupied slot.
         Note("skirmish map=" + path_ + " opponents=" + std::to_string(command.opponents) +
-             " predict=" + SkirmishPredictName(command.predict));
+             " predict=" + SkirmishPredictName(command.predict) +
+             " difficulty=" + SkirmishDifficultyName(command.difficulty));
       }
       break;
     case kActMap:
     case kActOpponents:
     case kActPredict:
+      break;
+    case kActDifficulty:
+      CycleDifficulty(1);
       break;
     case kActSkirmishStart:
       if (skirmish_.empty()) {

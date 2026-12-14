@@ -34,6 +34,7 @@ struct ShellCommand {
   // -1: every opponent slot the map occupies. 0: spec delete. 1-3: keep that many.
   int opponents = -1;
   int predict = 1;
+  int difficulty = static_cast<int>(SkirmishDifficulty::Normal);
   bool multiplayer = false;
 };
 
@@ -56,6 +57,8 @@ class Shell {
   // --scale / BEATDOWN_SCALE. Replaces the loaded setting for this run.
   // The options menu can still change it afterwards.
   void SetScaleMode(int mode);
+  // --debug / BEATDOWN_DEBUG. The VIEWER row is omitted without it.
+  void SetDebug(bool enabled);
   MissionEnd result_end() const { return result_end_; }
 
   void Move(int dir);
@@ -102,6 +105,7 @@ class Shell {
   void Save(const Profile& profile);
   void SaveOptions();
   void Nudge(int action, int dir);
+  void CycleDifficulty(int dir);
   void Note(const std::string& line);
 
   std::string root_;
@@ -118,6 +122,8 @@ class Shell {
   // Menu values. opponents_ < 0 means "all slots this map occupies" (1-3).
   int opponents_ = -1;
   int predict_ = 1;
+  int difficulty_ = static_cast<int>(SkirmishDifficulty::Normal);
+  bool debug_ = false;
   std::vector<std::string> skirmish_;
 
   PlayKind kind_ = PlayKind::None;

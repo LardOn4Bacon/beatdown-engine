@@ -1,4 +1,5 @@
 # Main menu, skirmish, next mp map, start. Leaves the match running.
+# One extra down steps past DIFFICULTY onto START.
 0 button dpdown down
 16 button dpdown up
 32 button dpdown down
@@ -13,7 +14,9 @@
 176 button dpdown up
 192 button dpdown down
 208 button dpdown up
-224 button a down
-240 button a up
+224 button dpdown down
+240 button dpdown up
 256 button a down
 272 button a up
+288 button a down
+304 button a up

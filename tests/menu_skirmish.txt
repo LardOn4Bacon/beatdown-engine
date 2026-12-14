@@ -1,4 +1,5 @@
 # Main menu to skirmish. D-pad down, then opponents and predictability.
+# DIFFICULTY sits between PREDICT and START. This script steps past it.
 0 button dpdown down
 16 button dpdown up
 32 button dpdown down
@@ -15,9 +16,11 @@
 208 button dpleft up
 224 button dpdown down
 240 button dpdown up
-256 button a down
-272 button a up
+256 button dpdown down
+272 button dpdown up
 288 button a down
 304 button a up
-320 button b down
-336 button b up
+320 button a down
+336 button a up
+352 button b down
+368 button b up

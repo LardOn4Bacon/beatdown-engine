@@ -18,6 +18,9 @@ struct Settings {
   int scale_mode = 0;
   bool show_fps = true;
   bool show_fps_set = false;
+  // Skirmish menu. 0 easy, 1 normal, 2 hard. Not a decoded cfg key.
+  int skirmish_difficulty = 1;
+  bool skirmish_difficulty_set = false;
 };
 
 std::string ConfigDir();

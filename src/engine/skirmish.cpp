@@ -3,6 +3,7 @@
 #include "engine/campaign.hpp"
 #include "engine/play.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <sstream>
 
@@ -33,6 +34,27 @@ const char* SkirmishPredictName(int predict) {
       return "WILD";
     default:
       return "MIXED";
+  }
+}
+
+int ClampSkirmishDifficulty(int difficulty) {
+  if (difficulty < static_cast<int>(SkirmishDifficulty::Easy)) {
+    return static_cast<int>(SkirmishDifficulty::Easy);
+  }
+  if (difficulty > static_cast<int>(SkirmishDifficulty::Hard)) {
+    return static_cast<int>(SkirmishDifficulty::Hard);
+  }
+  return difficulty;
+}
+
+const char* SkirmishDifficultyName(int difficulty) {
+  switch (ClampSkirmishDifficulty(difficulty)) {
+    case static_cast<int>(SkirmishDifficulty::Easy):
+      return "EASY";
+    case static_cast<int>(SkirmishDifficulty::Hard):
+      return "HARD";
+    default:
+      return "NORMAL";
   }
 }
 
@@ -84,6 +106,7 @@ SkirmishSetup PlanSkirmish(const MissionMap& map, const SkirmishRequest& request
   out.seed = request.seed;
   out.rng = request.seed;
   out.predict = ClampPredict(request.predict);
+  out.difficulty = ClampSkirmishDifficulty(request.difficulty);
   out.ai_player = request.ai_player;
   for (int gang = 0; gang < kSkirmishGangs; ++gang) {
     out.personality[gang] = -1;
@@ -184,6 +207,7 @@ SkirmishSetup PlanSkirmish(const MissionMap& map, const SkirmishRequest& request
       << " must-kill=" << static_cast<int>(out.must_kill[0]) << static_cast<int>(out.must_kill[1])
       << static_cast<int>(out.must_kill[2]) << static_cast<int>(out.must_kill[3])
       << " eliminate=" << (out.eliminate ? 1 : 0) << " seed=" << out.seed << " predict=" << SkirmishPredictName(out.predict)
+      << " difficulty=" << SkirmishDifficultyName(out.difficulty)
       << " ai-player=" << (out.ai_player ? 1 : 0) << " deviation=" << (out.deviation ? 1 : 0)
       << " neutral-ai=" << (out.computer[kNeutralGang] ? 1 : 0);
   for (int gang = 0; gang < kSkirmishGangs; ++gang) {
@@ -236,6 +260,9 @@ SkirmishSetup PlanSkirmish(const MissionMap& map, const SkirmishRequest& request
 void SkirmishAiVariance::Clear() {
   active_ = false;
   predict_ = static_cast<int>(SkirmishPredict::Mixed);
+  difficulty_ = static_cast<int>(SkirmishDifficulty::Normal);
+  grace_ms_ = 0;
+  grace_noted_ = false;
   rng_ = 1;
   personality_.fill(-1);
   slots_ = {};
@@ -256,6 +283,13 @@ void SkirmishAiVariance::Arm(const SkirmishSetup& setup) {
   }
   active_ = true;
   predict_ = ClampPredict(setup.predict);
+  difficulty_ = ClampSkirmishDifficulty(setup.difficulty);
+  grace_ms_ = 0;
+  if (difficulty_ == static_cast<int>(SkirmishDifficulty::Normal)) {
+    grace_ms_ = 12000;
+  } else if (difficulty_ == static_cast<int>(SkirmishDifficulty::Easy)) {
+    grace_ms_ = 28000;
+  }
   rng_ = setup.rng;
 }
 
@@ -301,7 +335,13 @@ int SkirmishAiVariance::IdleExtra(int slot, int gang, int waypoint) {
   const int scale = predict_ + 1;
   // Defensive gangs add a longer pause on top of the record wait (ai.md section 3).
   const int band = scale * (16 + (100 - weight));
-  const int extra = band <= 0 ? 0 : roll % (band + 1);
+  int extra = band <= 0 ? 0 : roll % (band + 1);
+  // Hard returns the roll unchanged. A softer difficulty waits longer on the same roll.
+  if (difficulty_ == static_cast<int>(SkirmishDifficulty::Normal)) {
+    extra *= 2;
+  } else if (difficulty_ == static_cast<int>(SkirmishDifficulty::Easy)) {
+    extra *= 3;
+  }
   row.idle_extra_wp = waypoint;
   row.idle_extra = extra;
   Note("skirmish-ai slot=" + std::to_string(slot) + " gang=" + std::to_string(gang) + " decide=idle extra=" +
@@ -319,7 +359,12 @@ bool SkirmishAiVariance::IdleGate(int slot, int gang, int64_t now_ms) {
     const int weight = Weight(gang);
     const int scale = predict_ + 1;
     const int band = scale * (8 + (100 - weight) / 2);
-    const int extra = band <= 0 ? 0 : roll % (band + 1);
+    int extra = band <= 0 ? 0 : roll % (band + 1);
+    if (difficulty_ == static_cast<int>(SkirmishDifficulty::Normal)) {
+      extra *= 2;
+    } else if (difficulty_ == static_cast<int>(SkirmishDifficulty::Easy)) {
+      extra *= 3;
+    }
     row.idle_set = true;
     row.idle_until = now_ms + extra;
     Note("skirmish-ai slot=" + std::to_string(slot) + " gang=" + std::to_string(gang) +
@@ -402,6 +447,17 @@ bool SkirmishAiVariance::Delay(int slot, int gang, int64_t now_ms, bool attack) 
   if (ms > 480) {
     ms = 480;
   }
+  if (difficulty_ == static_cast<int>(SkirmishDifficulty::Normal)) {
+    ms *= 2;
+    if (ms > 960) {
+      ms = 960;
+    }
+  } else if (difficulty_ == static_cast<int>(SkirmishDifficulty::Easy)) {
+    ms *= 3;
+    if (ms > 1600) {
+      ms = 1600;
+    }
+  }
   row.hold_until = now_ms + ms;
   Note("skirmish-ai slot=" + std::to_string(slot) + " gang=" + std::to_string(gang) + " decide=delay " +
        (attack ? "attack" : "regroup") + " ms=" + std::to_string(ms) + " weight=" + std::to_string(weight));
@@ -431,6 +487,8 @@ void SkirmishAiVariance::Release(int slot) {
   row.seek_idled = false;
   row.seek_regrouped = false;
   row.seek_next = 0;
+  row.seek_home = false;
+  row.home_noted = false;
 }
 
 bool SkirmishAiVariance::SeekDue(int slot, int64_t now_ms, bool enemy_close, bool numbers_dropped) const {
@@ -439,6 +497,11 @@ bool SkirmishAiVariance::SeekDue(int slot, int64_t now_ms, bool enemy_close, boo
   }
   const SlotVar& row = slots_[static_cast<size_t>(slot)];
   if (now_ms >= row.seek_next) {
+    return true;
+  }
+  // A home guard wakes when an enemy reaches the aggro radius. Hard never sets
+  // seek_home, so this clause does not change a hard decision.
+  if (row.seek_home && enemy_close) {
     return true;
   }
   // A defensive hold ends early when an enemy closes in or the gang loses someone.
@@ -464,7 +527,13 @@ bool SkirmishAiVariance::NearStart(int slot, int cell_x, int cell_y) {
 
 int SkirmishAiVariance::SeekCadence() const {
   // Steady re-checks often and directly. Wild waits longer between re-paths.
-  return 512 + predict_ * 384;
+  int ms = 512 + predict_ * 384;
+  if (difficulty_ == static_cast<int>(SkirmishDifficulty::Normal)) {
+    ms *= 2;
+  } else if (difficulty_ == static_cast<int>(SkirmishDifficulty::Easy)) {
+    ms *= 3;
+  }
+  return ms;
 }
 
 int SkirmishAiVariance::SeekHoldMs(int gang) {
@@ -486,18 +555,37 @@ int SkirmishAiVariance::SeekHoldMs(int gang) {
   if (ms > 8000) {
     ms = 8000;
   }
+  // Flat opening delay on top of the hard hold. Hard adds nothing, so its ms
+  // and the roll that produced it stay the pre-change values. The flat gap
+  // between normal and easy is larger than a short match, so a softer setting
+  // cannot finish first just because a later roll picked a shorter fight.
+  if (difficulty_ != static_cast<int>(SkirmishDifficulty::Hard) && grace_ms_ > 0) {
+    const int mul = difficulty_ == static_cast<int>(SkirmishDifficulty::Easy) ? 3 : 2;
+    const int cap = difficulty_ == static_cast<int>(SkirmishDifficulty::Easy) ? 52000 : 28000;
+    ms = ms * mul + grace_ms_;
+    if (ms > cap) {
+      ms = cap;
+    }
+    if (!grace_noted_) {
+      grace_noted_ = true;
+      Note("skirmish-ai decide=grace ms=" + std::to_string(grace_ms_) + " difficulty=" +
+           SkirmishDifficultyName(difficulty_));
+    }
+  }
   return ms;
 }
 
 SkirmishAiVariance::SeekPlan SkirmishAiVariance::PlanSeek(int slot, int gang, int64_t now_ms, bool near_start,
                                                          bool enemy_close, bool numbers_dropped, int candidates,
-                                                         bool can_regroup) {
+                                                         bool can_regroup, int own_alive, int max_enemy) {
   SeekPlan plan;
   if (!active_ || slot < 0 || slot >= static_cast<int>(slots_.size())) {
     return plan;
   }
   SlotVar& row = slots_[static_cast<size_t>(slot)];
   const int weight = Weight(gang);
+  // Hard never sets this. Clearing it does not draw a number.
+  row.seek_home = false;
   if (!row.seek_hold_set) {
     row.seek_hold_set = true;
     int ms = 0;
@@ -534,6 +622,17 @@ SkirmishAiVariance::SeekPlan SkirmishAiVariance::PlanSeek(int slot, int gang, in
       ms = Rand() % (band + 1);
       if (ms > 1800) {
         ms = 1800;
+      }
+      if (difficulty_ == static_cast<int>(SkirmishDifficulty::Normal)) {
+        ms *= 2;
+        if (ms > 3600) {
+          ms = 3600;
+        }
+      } else if (difficulty_ == static_cast<int>(SkirmishDifficulty::Easy)) {
+        ms *= 3;
+        if (ms > 5400) {
+          ms = 5400;
+        }
       }
     }
     Note("skirmish-ai slot=" + std::to_string(slot) + " gang=" + std::to_string(gang) +
@@ -590,6 +689,21 @@ SkirmishAiVariance::SeekPlan SkirmishAiVariance::PlanSeek(int slot, int gang, in
          " decide=seek-repick-check roll=" + std::to_string(roll) + " chance=" + std::to_string(chance) +
          " index=" + std::to_string(plan.enemy_index) + " weight=" + std::to_string(weight));
   }
+  // The repick roll above is the hard one. Outnumbered softer gangs then
+  // regroup instead of hunting, until an enemy is inside the aggro radius.
+  if (difficulty_ != static_cast<int>(SkirmishDifficulty::Hard) && !enemy_close && own_alive > 0 && max_enemy > 0) {
+    const bool retreat = difficulty_ == static_cast<int>(SkirmishDifficulty::Easy) ? max_enemy > own_alive
+                                                                                    : max_enemy >= own_alive * 2;
+    if (retreat) {
+      Note("skirmish-ai slot=" + std::to_string(slot) + " gang=" + std::to_string(gang) +
+           " decide=seek-retreat own=" + std::to_string(own_alive) + " enemy=" + std::to_string(max_enemy) +
+           " difficulty=" + SkirmishDifficultyName(difficulty_));
+      row.seek_next = now_ms + SeekCadence();
+      plan.act = SeekPlan::Act::Regroup;
+      plan.enemy_index = 0;
+      return plan;
+    }
+  }
   row.seek_next = now_ms + SeekCadence();
   return plan;
 }
@@ -603,6 +717,59 @@ void SkirmishAiVariance::SeekAgain(int slot, int64_t when_ms) {
     return;
   }
   slots_[static_cast<size_t>(slot)].seek_next = when_ms;
+}
+
+int SkirmishAiVariance::AggroPx() const {
+  if (difficulty_ == static_cast<int>(SkirmishDifficulty::Easy)) {
+    return 160;
+  }
+  if (difficulty_ == static_cast<int>(SkirmishDifficulty::Normal)) {
+    return 280;
+  }
+  return kSeekClosePx;
+}
+
+bool SkirmishAiVariance::Committed(int index, int alive, int64_t now_ms) const {
+  if (difficulty_ == static_cast<int>(SkirmishDifficulty::Hard) || alive <= 1 || index < 0 || index >= alive) {
+    return true;
+  }
+  const int limit = difficulty_ == static_cast<int>(SkirmishDifficulty::Easy) ? std::max(1, (alive + 2) / 3)
+                                                                              : std::max(1, (alive + 1) / 2);
+  const int wave = difficulty_ == static_cast<int>(SkirmishDifficulty::Easy) ? 12000 : 8000;
+  const int shift = static_cast<int>((now_ms / wave) % alive);
+  const int pos = (index + shift) % alive;
+  return pos < limit;
+}
+
+void SkirmishAiVariance::HoldHome(int slot, int gang, int64_t now_ms) {
+  if (slot < 0 || slot >= static_cast<int>(slots_.size())) {
+    return;
+  }
+  SlotVar& row = slots_[static_cast<size_t>(slot)];
+  const int wait = SeekCadence();
+  row.seek_home = true;
+  row.seek_next = now_ms + wait;
+  if (!row.home_noted) {
+    row.home_noted = true;
+    Note("skirmish-ai slot=" + std::to_string(slot) + " gang=" + std::to_string(gang) +
+         " decide=seek-home ms=" + std::to_string(wait) + " difficulty=" + SkirmishDifficultyName(difficulty_));
+  }
+}
+
+bool SkirmishAiVariance::TakeAssist(int slot, int gang) {
+  if (!active_ || difficulty_ == static_cast<int>(SkirmishDifficulty::Hard)) {
+    return true;
+  }
+  // Slot index only. No roll, so this does not move the session stream.
+  // Normal keeps about two thirds. Easy keeps about one fifth.
+  const bool take = difficulty_ == static_cast<int>(SkirmishDifficulty::Easy) ? (slot % 5) == 0 : (slot % 3) != 0;
+  Note("skirmish-ai slot=" + std::to_string(slot) + " gang=" + std::to_string(gang) + " decide=assist take=" +
+       (take ? "1" : "0") + " difficulty=" + SkirmishDifficultyName(difficulty_));
+  return take;
+}
+
+bool SkirmishAiVariance::AvoidWeakest() const {
+  return active_ && difficulty_ != static_cast<int>(SkirmishDifficulty::Hard);
 }
 
 } // namespace bd

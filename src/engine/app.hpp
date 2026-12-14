@@ -25,6 +25,9 @@ struct Options {
   int skirmish_opponents = -1;
   bool skirmish_predict_set = false;
   int skirmish_predict = 1;
+  bool skirmish_difficulty_set = false;
+  // 0 easy, 1 normal, 2 hard. Matches SkirmishDifficulty.
+  int skirmish_difficulty = 1;
   bool ai_player = false;
   bool seed_set = false;
   uint32_t seed = 1;
@@ -36,6 +39,8 @@ struct Options {
   bool sim_set = false;
   int sim_ticks = 0;
   int debug_every = 0;
+  // --debug or BEATDOWN_DEBUG. Controller debug screens stay closed without it.
+  bool debug = false;
   bool windowed = false;
   // --scale / BEATDOWN_SCALE. 0 is fit. Unset keeps the saved scale mode.
   bool scale_set = false;

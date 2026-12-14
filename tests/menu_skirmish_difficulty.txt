@@ -1,0 +1,15 @@
+# Skirmish setup, move to DIFFICULTY, step left (normal -> easy). Saves settings.
+0 button dpdown down
+16 button dpdown up
+32 button dpdown down
+48 button dpdown up
+64 button a down
+80 button a up
+96 button dpdown down
+112 button dpdown up
+128 button dpdown down
+144 button dpdown up
+160 button dpdown down
+176 button dpdown up
+192 button dpleft down
+208 button dpleft up

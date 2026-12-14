@@ -18,12 +18,19 @@ inline constexpr int kNeutralGang = 4;
 // docs/engine/skirmish-ai.md. Not an original lobby option.
 enum class SkirmishPredict { Steady = 0, Mixed = 1, Wild = 2 };
 
+// Engine difficulty for computer gangs. Hard is the behaviour from before this
+// setting existed. Normal is the default. docs/engine/skirmish-ai.md.
+enum class SkirmishDifficulty { Easy = 0, Normal = 1, Hard = 2 };
+
 // Defensive gangs hold near their start until an enemy is this close.
 // It is outside the 350 px scan, so the hold ends by walking, and the scan
 // takes over once that range is reached. docs/engine/skirmish-ai.md.
+// Hard uses this radius. Normal and easy use a smaller one (AggroPx).
 inline constexpr int kSeekClosePx = 420;
 
 const char* SkirmishPredictName(int predict);
+const char* SkirmishDifficultyName(int difficulty);
+int ClampSkirmishDifficulty(int difficulty);
 
 // -1 opponents means every opponent slot the map occupies (gangs 1-3).
 // 0 is the spec path: delete every gang with no human. Fewer than 2 sides
@@ -32,6 +39,7 @@ const char* SkirmishPredictName(int predict);
 struct SkirmishRequest {
   int opponents = -1;
   int predict = static_cast<int>(SkirmishPredict::Mixed);
+  int difficulty = static_cast<int>(SkirmishDifficulty::Normal);
   bool ai_player = false;
   uint32_t seed = 1;
 };
@@ -54,6 +62,7 @@ struct SkirmishSetup {
   int opponents = 0;
   int requested = 0;
   int predict = static_cast<int>(SkirmishPredict::Mixed);
+  int difficulty = static_cast<int>(SkirmishDifficulty::Normal);
   // -1 when that gang is not computer-run. Otherwise 0..100, higher is aggressive.
   int personality[kSkirmishGangs]{};
   int personality_roll[kSkirmishGangs]{};
@@ -101,10 +110,19 @@ class SkirmishAiVariance {
     int enemy_index = 0;
   };
   SeekPlan PlanSeek(int slot, int gang, int64_t now_ms, bool near_start, bool enemy_close, bool numbers_dropped,
-                    int candidates, bool can_regroup);
+                    int candidates, bool can_regroup, int own_alive, int max_enemy);
   void NoteSeek(int slot, int gang, const std::string& rest);
   // A path that did not start. Look again sooner than the hunt cadence.
   void SeekAgain(int slot, int64_t when_ms);
+  // Hard is 420. Softer difficulties wake a hold from closer in.
+  int AggroPx() const;
+  // Hard commits every member. Softer difficulties keep some at home.
+  bool Committed(int index, int alive, int64_t now_ms) const;
+  void HoldHome(int slot, int gang, int64_t now_ms);
+  // Hard always joins a mate's target and does not roll. Softer difficulties often refuse.
+  bool TakeAssist(int slot, int gang);
+  // Hard keeps the repick. Softer difficulties will not switch onto the weakest unit.
+  bool AvoidWeakest() const;
   // Jitter before an attack cycle or a regroup path. Combat ranges are not touched.
   bool Delay(int slot, int gang, int64_t now_ms, bool attack);
   bool Holding(int slot, int64_t now_ms) const;
@@ -127,6 +145,8 @@ class SkirmishAiVariance {
     int64_t seek_next = 0;
     bool seek_regrouped = false;
     bool seek_idled = false;
+    bool seek_home = false;
+    bool home_noted = false;
   };
 
   int Rand();
@@ -137,6 +157,9 @@ class SkirmishAiVariance {
 
   bool active_ = false;
   int predict_ = 1;
+  int difficulty_ = static_cast<int>(SkirmishDifficulty::Normal);
+  int grace_ms_ = 0;
+  bool grace_noted_ = false;
   uint32_t rng_ = 1;
   std::array<int, kSkirmishGangs> personality_{};
   std::array<SlotVar, 128> slots_{};

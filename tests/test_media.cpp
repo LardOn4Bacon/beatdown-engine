@@ -204,6 +204,8 @@ void TestSettings() {
   settings.scale_mode = 2;
   settings.show_fps = false;
   settings.show_fps_set = true;
+  settings.skirmish_difficulty = 0;
+  settings.skirmish_difficulty_set = true;
   std::string error;
   CHECK(bd::SaveSettings(settings, &error));
   CHECK(error.empty());
@@ -214,8 +216,11 @@ void TestSettings() {
   CHECK(loaded.scale_mode == 2);
   CHECK(!loaded.show_fps);
   CHECK(loaded.show_fps_set);
+  CHECK(loaded.skirmish_difficulty == 0);
+  CHECK(loaded.skirmish_difficulty_set);
   std::ifstream in(dir / "settings.cfg");
   const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  CHECK(text.find("skirmish_difficulty=easy") != std::string::npos);
   CHECK(text.find("data=/games/Beatdown") != std::string::npos);
   CHECK(text.find("# keep") != std::string::npos);
   CHECK(bd::ConfValue(text, "music") == "");
