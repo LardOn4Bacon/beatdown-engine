@@ -525,6 +525,51 @@ void TestDifficulty() {
   CHECK(hard_a.log.find("difficulty=HARD") != std::string::npos);
 }
 
+bd::MissionMap PackMap() {
+  std::vector<synthetic::SynthUnit> units;
+  const int origin[4][2] = {{2, 3}, {22, 3}, {42, 3}, {22, 20}};
+  for (int gang = 0; gang < 4; ++gang) {
+    for (int i = 0; i < 4; ++i) {
+      units.push_back(Man(gang * 32 + i, origin[gang][0] + (i % 2), origin[gang][1] + (i / 2), gang, 9, 12));
+    }
+  }
+  return SkirmishMap(64, 24, std::move(units));
+}
+
+void TestLateFinish() {
+  // Player gang stands. Four members each. Outnumbered survivors used to
+  // regroup until the tick budget ran out. The finish clock ends the match.
+  const bd::Tileset tiles = OpenTiles();
+  const bd::MissionMap map = PackMap();
+  const int diffs[] = {static_cast<int>(bd::SkirmishDifficulty::Hard), static_cast<int>(bd::SkirmishDifficulty::Normal),
+                       static_cast<int>(bd::SkirmishDifficulty::Easy)};
+  const uint32_t seeds[] = {1, 2, 4, 6};
+  for (int difficulty : diffs) {
+    for (uint32_t seed : seeds) {
+      bd::SkirmishRequest req;
+      req.opponents = 3;
+      req.predict = static_cast<int>(bd::SkirmishPredict::Mixed);
+      req.difficulty = difficulty;
+      req.seed = seed;
+      Started match = Start(map, tiles, req);
+      int ticks = 0;
+      const int budget = 12000;
+      while (ticks < budget && match.watch.state().end == bd::MissionEnd::Play) {
+        Advance(match, 1);
+        ++ticks;
+      }
+      if (match.watch.state().end == bd::MissionEnd::Play) {
+        std::cerr << "late finish stalled difficulty=" << difficulty << " seed=" << seed << " tick=" << ticks
+                  << " alive " << match.play.alive(0) << " " << match.play.alive(1) << " " << match.play.alive(2) << " "
+                  << match.play.alive(3) << "\n";
+      }
+      CHECK(match.watch.state().end == bd::MissionEnd::Win || match.watch.state().end == bd::MissionEnd::Lose);
+      CHECK(ticks > 0);
+      CHECK(ticks <= budget);
+    }
+  }
+}
+
 } // namespace
 
 int TestSkirmish() {
@@ -534,5 +579,6 @@ int TestSkirmish() {
   TestCampaignPin();
   TestSeek();
   TestDifficulty();
+  TestLateFinish();
   return g_failed;
 }

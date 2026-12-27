@@ -1034,7 +1034,12 @@ void Playfield::React(int victim, int attacker) {
       ReportCrime(attacker, victim, 2);
     }
   };
-  if (victim >= 170 && victim <= 199) {
+  // units.md: type 14 is the hooker. Type 15 is the chemist (slots 190-199)
+  // and does not use the hooker flee. Type 10 already returned above.
+  if (actor.type == 15) {
+    return;
+  }
+  if (actor.type == 14 || (victim >= 170 && victim <= 189)) {
     const int cop = NearestCop(actor.world_x, actor.world_y, -1);
     actor.order = 0x13;
     actor.target = cop;
@@ -1464,7 +1469,9 @@ void Playfield::SeekEnemy(int slot) {
     }
   }
   // Keep part of a softer gang at home. Hard commits everyone and does not note.
-  if (!variance_.Committed(alive_index, alive_n, now_) && near_start && !enemy_close) {
+  // After the finish clock every living member leaves, so a home guard cannot
+  // sit out a match the other gang will not walk into.
+  if (!variance_.FinishDue(now_) && !variance_.Committed(alive_index, alive_n, now_) && near_start && !enemy_close) {
     variance_.HoldHome(slot, gang, now_);
     return;
   }

@@ -727,22 +727,31 @@ void TestShopOpen() {
     }
   };
   std::vector<int> ids;
-  bd::Playfield chemist;
-  chemist.Reset(Mission(8, 8, {Man(128, 4, 4, 4, 17, 100)}), tiles, bd::ShippedTiming(), false);
-  chemist.SetSfx(&Sink::On, &ids);
-  Select(chemist, 4, 4);
-  CHECK(ids.size() == 1);
-  CHECK(ids[0] == static_cast<int>(bd::SfxId::ShopOpen));
+  // units.md: type 17 in slots 128-131 is the ammo clerk. Entry 28 does not play.
+  bd::Playfield clerk;
+  clerk.Reset(Mission(8, 8, {Man(128, 4, 4, 4, 17, 100)}), tiles, bd::ShippedTiming(), false);
+  clerk.SetSfx(&Sink::On, &ids);
+  Select(clerk, 4, 4);
+  CHECK(ids.empty());
 
   ids.clear();
-  bd::Playfield clerk;
-  clerk.Reset(Mission(8, 8, {Man(190, 3, 3, 4, 15, 100)}), tiles, bd::ShippedTiming(), false);
-  clerk.SetSfx(&Sink::On, &ids);
-  Select(clerk, 3, 3);
-  CHECK(ids.empty());
-  Select(clerk, 3, 3);
+  // Type 15 in slots 190-199 is the chemist. Entry 28 plays when the menu opens,
+  // and a second click while it is already open is silent.
+  bd::Playfield chemist;
+  chemist.Reset(Mission(8, 8, {Man(190, 3, 3, 4, 15, 100)}), tiles, bd::ShippedTiming(), false);
+  chemist.SetSfx(&Sink::On, &ids);
+  Select(chemist, 3, 3);
   CHECK(ids.size() == 1);
   CHECK(ids[0] == static_cast<int>(bd::SfxId::ShopOpen));
+  Select(chemist, 3, 3);
+  CHECK(ids.size() == 1);
+
+  ids.clear();
+  bd::Playfield bystander;
+  bystander.Reset(Mission(8, 8, {Man(136, 2, 2, 4, 10, 100)}), tiles, bd::ShippedTiming(), false);
+  bystander.SetSfx(&Sink::On, &ids);
+  Select(bystander, 2, 2);
+  CHECK(ids.empty());
 }
 
 void TestDeterminism() {

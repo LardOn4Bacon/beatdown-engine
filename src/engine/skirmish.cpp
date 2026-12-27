@@ -525,6 +525,21 @@ bool SkirmishAiVariance::NearStart(int slot, int cell_x, int cell_y) {
   return dx * dx + dy * dy <= 9;
 }
 
+bool SkirmishAiVariance::FinishDue(int64_t now_ms) const {
+  if (!active_) {
+    return false;
+  }
+  // Easy opening hold can last 52 s, and the seed-21 mpfar easy match ends
+  // near 56 s. These clocks sit after that, and after the 8000-tick hard pin.
+  int due = 160000;
+  if (difficulty_ == static_cast<int>(SkirmishDifficulty::Normal)) {
+    due = 48000;
+  } else if (difficulty_ == static_cast<int>(SkirmishDifficulty::Easy)) {
+    due = 64000;
+  }
+  return now_ms >= due;
+}
+
 int SkirmishAiVariance::SeekCadence() const {
   // Steady re-checks often and directly. Wild waits longer between re-paths.
   int ms = 512 + predict_ * 384;
@@ -584,6 +599,7 @@ SkirmishAiVariance::SeekPlan SkirmishAiVariance::PlanSeek(int slot, int gang, in
   }
   SlotVar& row = slots_[static_cast<size_t>(slot)];
   const int weight = Weight(gang);
+  const bool finish = FinishDue(now_ms);
   // Hard never sets this. Clearing it does not draw a number.
   row.seek_home = false;
   if (!row.seek_hold_set) {
@@ -638,7 +654,7 @@ SkirmishAiVariance::SeekPlan SkirmishAiVariance::PlanSeek(int slot, int gang, in
     Note("skirmish-ai slot=" + std::to_string(slot) + " gang=" + std::to_string(gang) +
          " decide=seek-idle roll=" + std::to_string(roll) + " chance=" + std::to_string(chance) +
          " ms=" + std::to_string(ms) + " weight=" + std::to_string(weight));
-    if (ms >= 16) {
+    if (ms >= 16 && !finish) {
       row.seek_next = now_ms + ms;
       return plan;
     }
@@ -656,11 +672,14 @@ SkirmishAiVariance::SeekPlan SkirmishAiVariance::PlanSeek(int slot, int gang, in
     Note("skirmish-ai slot=" + std::to_string(slot) + " gang=" + std::to_string(gang) +
          " decide=seek-regroup-check roll=" + std::to_string(roll) + " chance=" + std::to_string(chance) +
          " weight=" + std::to_string(weight));
-    if (roll < chance) {
+    if (roll < chance && !finish) {
       row.seek_regrouped = true;
       row.seek_next = now_ms + SeekCadence();
       plan.act = SeekPlan::Act::Regroup;
       return plan;
+    }
+    if (roll < chance) {
+      row.seek_regrouped = true;
     }
   }
 
@@ -691,7 +710,10 @@ SkirmishAiVariance::SeekPlan SkirmishAiVariance::PlanSeek(int slot, int gang, in
   }
   // The repick roll above is the hard one. Outnumbered softer gangs then
   // regroup instead of hunting, until an enemy is inside the aggro radius.
-  if (difficulty_ != static_cast<int>(SkirmishDifficulty::Hard) && !enemy_close && own_alive > 0 && max_enemy > 0) {
+  // After the finish clock that retreat never ends a match whose other gang
+  // is standing still, so the same rolls run and the member hunts.
+  if (!finish && difficulty_ != static_cast<int>(SkirmishDifficulty::Hard) && !enemy_close && own_alive > 0 &&
+      max_enemy > 0) {
     const bool retreat = difficulty_ == static_cast<int>(SkirmishDifficulty::Easy) ? max_enemy > own_alive
                                                                                     : max_enemy >= own_alive * 2;
     if (retreat) {
@@ -702,6 +724,15 @@ SkirmishAiVariance::SeekPlan SkirmishAiVariance::PlanSeek(int slot, int gang, in
       plan.act = SeekPlan::Act::Regroup;
       plan.enemy_index = 0;
       return plan;
+    }
+  }
+  if (finish) {
+    plan.act = SeekPlan::Act::Hunt;
+    plan.enemy_index = 0;
+    if (!row.finish_noted) {
+      row.finish_noted = true;
+      Note("skirmish-ai slot=" + std::to_string(slot) + " gang=" + std::to_string(gang) +
+           " decide=seek-finish difficulty=" + SkirmishDifficultyName(difficulty_));
     }
   }
   row.seek_next = now_ms + SeekCadence();
@@ -730,7 +761,8 @@ int SkirmishAiVariance::AggroPx() const {
 }
 
 bool SkirmishAiVariance::Committed(int index, int alive, int64_t now_ms) const {
-  if (difficulty_ == static_cast<int>(SkirmishDifficulty::Hard) || alive <= 1 || index < 0 || index >= alive) {
+  if (FinishDue(now_ms) || difficulty_ == static_cast<int>(SkirmishDifficulty::Hard) || alive <= 1 || index < 0 ||
+      index >= alive) {
     return true;
   }
   const int limit = difficulty_ == static_cast<int>(SkirmishDifficulty::Easy) ? std::max(1, (alive + 2) / 3)

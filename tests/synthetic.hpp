@@ -949,6 +949,32 @@ inline std::string WriteCampaignFixtures(const std::filesystem::path& root) {
   if (const std::string err = WriteBytes(root / "maps" / "mpfar.map", MakeMap(far)); !err.empty()) {
     return err;
   }
+
+  // Four gangs of four. An idle player leaves wounded computer gangs
+  // outnumbered, which used to regroup forever. See docs/engine/skirmish-ai.md.
+  SynthMap pack;
+  pack.w = 64;
+  pack.h = 24;
+  pack.play.assign(static_cast<size_t>(pack.w * pack.h), 0);
+  pack.tileset = "day.til";
+  pack.title = "MP PACK";
+  pack.briefing = "SKIRMISH";
+  pack.have_settings = true;
+  pack.settings[0x00] = 1;
+  pack.settings[0x02] = 1;
+  pack.settings[0x03] = 1;
+  pack.settings[0x04] = 1;
+  pack.settings[0x05] = 1;
+  const int pack_origin[4][2] = {{2, 3}, {22, 3}, {42, 3}, {22, 20}};
+  for (int gang = 0; gang < 4; ++gang) {
+    for (int i = 0; i < 4; ++i) {
+      pack.units.push_back(fighter(gang * 32 + i, pack_origin[gang][0] + (i % 2), pack_origin[gang][1] + (i / 2), gang,
+                                   12, 8, 0));
+    }
+  }
+  if (const std::string err = WriteBytes(root / "maps" / "mppack.map", MakeMap(pack)); !err.empty()) {
+    return err;
+  }
   if (const std::string err = WriteText(root / "res" / "beatdown.cfg",
                                         "[SYSTEM]\r\nDisplayFPS=1\r\nCampaign=beatdown.cpg\r\n");
       !err.empty()) {

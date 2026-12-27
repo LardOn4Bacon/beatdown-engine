@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <cstddef>
 #include <limits>
 #include <sstream>
 
@@ -59,7 +60,7 @@ uint32_t NextRand(uint32_t seed, int& value) {
 }
 
 Route FindRoute(int width, int height, const uint16_t* flags, const uint8_t* occupied, int sx, int sy, int gx,
-                int gy) {
+                int gy, RouteScratch* scratch) {
   Route route;
   if (width <= 0 || height <= 0 || flags == nullptr) {
     return route;
@@ -141,34 +142,39 @@ Route FindRoute(int width, int height, const uint16_t* flags, const uint8_t* occ
     return false;
   };
 
-  std::vector<int> parent(static_cast<size_t>(count), -1);
-  std::vector<int> best(static_cast<size_t>(count), std::numeric_limits<int>::max());
-  std::vector<char> closed(static_cast<size_t>(count), 0);
-  struct Node {
-    int f = 0;
-    int g = 0;
-    int index = 0;
-  };
-  std::vector<Node> open;
-  auto push = [&](Node node) {
-    auto it = open.begin();
-    while (it != open.end() && it->f < node.f) {
+  RouteScratch local;
+  RouteScratch& buf = scratch != nullptr ? *scratch : local;
+  if (buf.parent.size() != static_cast<size_t>(count)) {
+    buf.parent.resize(static_cast<size_t>(count));
+    buf.best.resize(static_cast<size_t>(count));
+    buf.closed.resize(static_cast<size_t>(count));
+  }
+  std::fill(buf.parent.begin(), buf.parent.end(), -1);
+  std::fill(buf.best.begin(), buf.best.end(), std::numeric_limits<int>::max());
+  std::fill(buf.closed.begin(), buf.closed.end(), 0);
+  buf.open.clear();
+  std::vector<int>& parent = buf.parent;
+  std::vector<int>& best = buf.best;
+  std::vector<char>& closed = buf.closed;
+  auto push = [&](RouteScratch::Node node) {
+    auto it = buf.open.begin();
+    while (it != buf.open.end() && it->f < node.f) {
       ++it;
     }
-    open.insert(it, node);
+    buf.open.insert(it, node);
   };
   best[static_cast<size_t>(start)] = 0;
   const int h0 = (gx - sx) * (gx - sx) + (gy - sy) * (gy - sy);
-  push(Node{h0, 0, start});
+  push(RouteScratch::Node{h0, 0, start});
 
   // Pushed in reverse so equal-f ties expand NW, N, NE, E, SE, S, SW, W.
   static constexpr int kDx[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
   static constexpr int kDy[8] = {0, 1, 1, 1, 0, -1, -1, -1};
 
   int expansions = 0;
-  while (!open.empty()) {
-    const Node node = open.front();
-    open.erase(open.begin());
+  while (!buf.open.empty()) {
+    const RouteScratch::Node node = buf.open.front();
+    buf.open.erase(buf.open.begin());
     if (node.g != best[static_cast<size_t>(node.index)] || closed[static_cast<size_t>(node.index)]) {
       continue;
     }
@@ -217,7 +223,7 @@ Route FindRoute(int width, int height, const uint16_t* flags, const uint8_t* occ
       const int dx = gx - nx;
       const int dy = gy - ny;
       const int nf = ng + dx * dx + dy * dy;
-      push(Node{nf, ng, next});
+      push(RouteScratch::Node{nf, ng, next});
     }
   }
   return route;
@@ -258,10 +264,10 @@ void Playfield::Reset(const MissionMap& map, const Tileset& tiles, const UnitTim
         flags = def.flags;
         sight = flags;
         z = def.z;
-        // pathing.md: a non-zero def byte +1 sends the sight test to the next def.
-        if (def.scratch != 0 && static_cast<size_t>(id) + 1 < tiles.defs.size()) {
-          sight = tiles.defs[static_cast<size_t>(id) + 1].flags;
-        }
+        // pathing.md section 1: byte +1 is 0 in the file. The view builder
+        // clears it on the cell's own def, and the sight tracer reads that
+        // cleared byte, so an on-screen cell uses its own def. The engine
+        // does not keep a stale off-screen marker, so sight stays on this def.
       }
       const size_t at = static_cast<size_t>(y * width_ + x);
       flags_[at] = flags;
@@ -484,24 +490,20 @@ int Playfield::HitSlot(int world_x, int world_y) const {
 void Playfield::Click(int world_x, int world_y, bool add) {
   const int any = HitAny(world_x, world_y);
   if (!add && any >= 0) {
-    const int type = actors_[static_cast<size_t>(any)].type;
-    // docs/rules/audio-video.md: entry 28 plays when a shop menu opens.
-    // Type 17 is the guessed chemist (mode 12). Types 10 and 15 are the
-    // guessed clerks; mode 20 plays on the second toggle.
-    if (type == 17) {
-      cursor_mode_ = 12;
+    // units.md: slots 128-131 are the ammo clerk (type 17, cursor mode 10).
+    // A click buys ammo for the selected member. Entry 28 does not play.
+    // Slots 190-199 are the chemist (type 15, cursor mode 12). Entry 28 plays
+    // only when that menu was not already open. Type 10 is not a shop.
+    if (any >= 128 && any <= 131) {
+      cursor_mode_ = 10;
       shop_toggles_ = 0;
-      Cue(SfxId::ShopOpen, false, 0, 0);
+      BuyAmmo();
       return;
     }
-    if (type == 10 || type == 15) {
-      if (cursor_mode_ != 20) {
-        cursor_mode_ = 20;
-        shop_toggles_ = 1;
-        return;
-      }
-      ++shop_toggles_;
-      if (shop_toggles_ % 2 == 0) {
+    if (any >= 190 && any <= 199) {
+      if (cursor_mode_ != 12) {
+        cursor_mode_ = 12;
+        shop_toggles_ = 0;
         Cue(SfxId::ShopOpen, false, 0, 0);
       }
       return;
@@ -675,7 +677,11 @@ bool Playfield::Reserved(int x, int y, int self) const {
 bool Playfield::Taken(int x, int y, int self) const { return Occupied(x, y, self) || Reserved(x, y, self); }
 
 void Playfield::FillOccupied(std::vector<uint8_t>& occ, int self) const {
-  occ.assign(static_cast<size_t>(width_ * height_), 0);
+  const size_t cells = static_cast<size_t>(width_ * height_);
+  if (occ.size() != cells) {
+    occ.resize(cells);
+  }
+  std::fill(occ.begin(), occ.end(), 0);
   for (int i = 0; i < static_cast<int>(actors_.size()); ++i) {
     if (i == self) {
       continue;
@@ -694,9 +700,8 @@ void Playfield::FillOccupied(std::vector<uint8_t>& occ, int self) const {
 }
 
 Route Playfield::Search(int self, int sx, int sy, int gx, int gy) const {
-  std::vector<uint8_t> occ;
-  FillOccupied(occ, self);
-  return FindRoute(width_, height_, flags_.data(), occ.data(), sx, sy, gx, gy);
+  FillOccupied(search_scratch_.occ, self);
+  return FindRoute(width_, height_, flags_.data(), search_scratch_.occ.data(), sx, sy, gx, gy, &search_scratch_);
 }
 
 int Playfield::StepDuration(const Actor& actor) const {
@@ -1306,10 +1311,11 @@ PathBenchStats BenchPaths(const MissionMap& map, const Tileset& tiles, int units
     open.push_back(GridCell{0, 0});
   }
   const auto start = std::chrono::steady_clock::now();
+  RouteScratch scratch;
   for (int i = 0; i < units; ++i) {
     const GridCell from = open[static_cast<size_t>(i) % open.size()];
     const GridCell to = open[static_cast<size_t>(i * 3 + open.size() / 2) % open.size()];
-    const Route route = FindRoute(map.width, map.height, flags.data(), nullptr, from.x, from.y, to.x, to.y);
+    const Route route = FindRoute(map.width, map.height, flags.data(), nullptr, from.x, from.y, to.x, to.y, &scratch);
     if (route.reached) {
       ++stats.reached;
     }

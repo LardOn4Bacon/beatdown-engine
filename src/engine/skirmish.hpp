@@ -123,6 +123,9 @@ class SkirmishAiVariance {
   bool TakeAssist(int slot, int gang);
   // Hard keeps the repick. Softer difficulties will not switch onto the weakest unit.
   bool AvoidWeakest() const;
+  // Late-match finishing pressure. docs/engine/skirmish-ai.md. Hard stays on
+  // the pre-change path until this clock, so an 8000-tick pin does not move.
+  bool FinishDue(int64_t now_ms) const;
   // Jitter before an attack cycle or a regroup path. Combat ranges are not touched.
   bool Delay(int slot, int gang, int64_t now_ms, bool attack);
   bool Holding(int slot, int64_t now_ms) const;
@@ -147,6 +150,7 @@ class SkirmishAiVariance {
     bool seek_idled = false;
     bool seek_home = false;
     bool home_noted = false;
+    bool finish_noted = false;
   };
 
   int Rand();
