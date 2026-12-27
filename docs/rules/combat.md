@@ -46,7 +46,7 @@ What ends a player cycle early, all of them in `0x40ccb0` and its class routines
 
 Nothing in the player cycle looks at the target's death, distance, sight or cuffed state. A shot at a dead target's cell is just a shot.
 
-**Click-spam quirk (follows from the code, not played):** a click while the attack flag is clear (after the stop frame, before frame 7) restarts the cycle at frame 0. So clicking repeatedly shortens the effective cycle, e.g. class 1 can go from 8 frames to 4 (shot at frame 2, click at frame 3, next shot at frame 2 again). Confirm by clicking rapidly in the original and timing shots.
+**Click-spam quirk (confirmed from the code):** a click while the attack flag is clear (after the stop frame, before frame 7) restarts the cycle at frame 0. So clicking repeatedly shortens the effective cycle, e.g. class 1 can go from 8 frames to 4 (shot at frame 2, click at frame 3, next shot at frame 2 again). Proof: the click handler `0x411bd0` calls `0x40e8b0` on each fresh left-button press. `0x40e8b0` skips a member only while its attack flag `+0x23` is set, and otherwise calls `0x40e750`, which sets state 3, sets the flag, and sets the frame `+0x8f` to 0. The class routines clear `+0x23` at their stop frame (class 1 `0x40d4b0` at frame 3, and the others at theirs) while the frame keeps advancing to 7 in `0x40ccb0`, so the window between the stop frame and frame 7 accepts a new click. Nothing was played, but the behaviour follows from these steps with no other condition.
 
 **Retaliation:** a player unit that is idle (state 0, no attack flag) and is hit by another owner starts one cycle at the attacker (`0x40cb20`, then `0x40e750`). One cycle only, same rules as above.
 
@@ -177,7 +177,6 @@ The score formula that uses these tallies is in [economy.md](economy.md).
 
 ## 9. Open guesses
 
-- Click-spam restart (section 2.1): the code allows a restart once the stop frame has cleared the attack flag. Confirm by clicking rapidly in the original and timing the shots.
 - A player unit ordered while mid-step: the walking code (`0x417c90`, `0x417e30`) sets the sprite state back to 0 or 1, and nothing sets state 3 again when the cycle starts after the step. So it may fire while drawn as idle. Confirm by ordering a walking unit to shoot and watching the sprite. This affects drawing only.
 - The first unit whose screen rectangle holds the cursor (list at `0x4a7380`) is the target. Whether that list holds all units or only visible enemies, and in what order, is not decoded.
 - Flight time after a wall clip, and whether the impact effect counts frames or ms.
