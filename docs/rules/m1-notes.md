@@ -34,7 +34,7 @@ So on M1 all seven yellows run the gang AI of [ai.md](ai.md) section 3, from the
   - the patroller (a Thug) has a 5-waypoint route that ends next to the player's start (its last waypoint is about 10 cells from the red crew). It waits at each waypoint (15, 10 and 13 s on the way, so the trip takes about a minute and the patroller arrives alone).
   - The other routes are short shuffles near each group's start.
   So a force that stays at the start meets the **patroller alone first**. Reaching groups A and B means walking to them. A and B can see each other only if the line of sight between them is clear (`0x420a60`; sight walls come from the tile flags, see pathing.md section 1).
-- The cop walks a long loop around the map (7 s waits). It only cuffs a gang member who stands inside a kind-5 building rectangle (ai.md section 5), so going into a house is a risk for the reds. **Guess** about what kind 5 means (ai.md). The yellows' own house is the one rectangle on M1 that is not kind 5, so the cop search ignores anyone inside it.
+- The cop walks a long loop around the map (7 s waits). It only cuffs a gang member who stands inside a kind-5 building rectangle (ai.md section 5), so going into a house is a risk for the reds. Kind 5 is confirmed as the cop trespass zone (ai.md section 5). The yellows' own house is the one rectangle on M1 that is not kind 5, so the cop search ignores anyone inside it.
 
 ## 4. Win and lose
 
@@ -45,7 +45,7 @@ So on M1 all seven yellows run the gang AI of [ai.md](ai.md) section 3, from the
 
 ## 5. What the player can buy or get on M1: nothing
 
-- Shops: M1 has none. The spend routines are tied to neutral types that M1 does not contain: ammo clerk and chemist (types 10, 15, 17, **guess** on the names, units.md), hooker (type 14) and The Don (type 1). The only neutrals are the four pedestrians (types 11-13) and one cop. So **no ammo, no candy (NOPAIN, CRAZZ, HEAL V and X), no recruits** (only leaders, types 0-2, get the recruit button, and the reds are Thug and Pipeguy). The 190 starting cash can only be moved between the reds ($20 a click, economy.md).
+- Shops: M1 has none. The spend routines are tied to neutral types that M1 does not contain: ammo clerk (type 17) and chemist (type 15), confirmed in units.md; type 10 is not a shop, hooker (type 14) and The Don (type 1). The only neutrals are the four pedestrians (types 11-13) and one cop. So **no ammo, no candy (NOPAIN, CRAZZ, HEAL V and X), no recruits** (only leaders, types 0-2, get the recruit button, and the reds are Thug and Pipeguy). The 190 starting cash can only be moved between the reds ($20 a click, economy.md).
 - Mugging pedestrians yields cash but there is nothing to buy it with. It also reports crime 1 and a cop will cuff the mugger.
 - Healing: **none.** Gang members do not regenerate (`0x421c90` has no regeneration; only neutrals and cops regenerate, `0x4217e0`, `0x421630`). There is no hospital rule. Candy is the only healing, and M1 has no chemist.
 - Reinforcements: none, and there is no hooker or Don flow.
@@ -81,7 +81,7 @@ Fighting the 7 in sequence with the hp carried over (no healing exists):
 
 So by the rules **M1 cannot be won by fighting all seven yellows together** (even at best, 3 of 7 die), and it can be won by pulling them one at a time or two at a time with fast re-clicking, ending with one or two reds alive and no healing. A win that kills 5 of 7 and loses all three reds, as the engine reports, is consistent with these rules. **It is not a balance bug in the engine.** It is a puzzle by design. The reds have to pull the yellows apart, using walls and sight lines, and the player is expected to lose members.
 
-**Guesses and limits of the simulation:** open ground (real walls and sight lines help a pulling player); simple greedy walking (real paths are slower and bump); the AI's first-in-slot-order pick makes the slot-0 red absorb most damage, so in play the player can swap who is in front; no cop or pedestrian effects; click timing is idealised. Confirm the key claim (a re-click restarts the swing) by clicking rapidly in the original and timing strikes.
+**Guesses and limits of the simulation:** open ground (real walls and sight lines help a pulling player); simple greedy walking (real paths are slower and bump); the AI's first-in-slot-order pick makes the slot-0 red absorb most damage, so in play the player can swap who is in front; no cop or pedestrian effects; click timing is idealised. The key claim (a re-click restarts the swing) is confirmed from the code, see combat.md section 2.1.
 
 ## 8. Checked: stats for every type present on M1
 

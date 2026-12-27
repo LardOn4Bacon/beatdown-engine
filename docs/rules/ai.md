@@ -113,7 +113,7 @@ The searching cop must be alive with an order below `0x11`. It looks at every ce
 - isn't cuffed;
 - belongs to another owner (cops are owner 4, so any gang);
 - can be reached by a path;
-- is standing inside a map rectangle of kind **5** (`0x421290`: the rect list at `0x4533f8` with kinds at `0x4537b8`; **guess:** these are private homes, the manual's "going into a stranger's home"). Confirm against the block S kinds in map-objects.md.
+- is standing inside a map rectangle of kind **5** (`0x421290`: the rect list at `0x4533f8` with kinds at `0x4537b8`). **Confirmed:** kind 5 is the only kind the exe ever reads. The kind array `0x4537b8` is referenced from one place in the whole image, inside `0x421290`, which returns true only when the point is inside an S rectangle whose kind is 5. Its only caller is the cop patrol search `0x421310`. So a kind-5 rectangle is exactly the area where a cop's search can pick a gang member, and no other code uses the kind. In the shipped maps the kind-5 rectangles hold pedestrians (types 11-13) and are the most common kind; the gang home rectangles are kinds 0-3 (one per gang), kind 6 holds the ammo clerks (type 17), and kind 4 holds pedestrians too. The manual's "going into a stranger's home" fits kind 5 being the ordinary houses, but that reading of the *name* is still a guess.
 
 The found member becomes the cop's pursuit target (order `0x11`, a whistle sound).
 
@@ -152,7 +152,7 @@ There is no random hit chance or damage.
 
 ## 9. Open guesses
 
-- Meaning of map rect kind 5 (trespass zone). Confirm by standing a member inside such a rectangle near a cop in the original.
+- Map rect kind 5: resolved as the cop trespass zone (section 5). Still a guess: what the other kinds (0-4, 6, 7) were meant to be called. No code reads them, so only the map data hints at it (kinds 0-3 = gang homes, 6 = ammo shop).
 - Whether single-player paths other than the campaign menu set the AI flag (gang `+0x2c`); see economy.md.
 - Bytes 0, 1 and 3 of the `+0x26` behaviour entries.
 - The hooker job order codes (`0x0d`-`0x0f`) are traced only far enough for the economy rules.

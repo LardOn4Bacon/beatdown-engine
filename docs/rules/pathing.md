@@ -33,7 +33,7 @@ The line-of-sight tracer `0x420a60` steps one pixel at a time and stops at the f
 - 0x02+0x08: wall on the +y edge (sub-cell y = 31 or 32).
 - 0x02+0x80: a post in the cell's +x+y corner (both sub-cell coordinates above 29).
 
-If byte +1 of the tile def is non-zero, the tracer uses the next def (idx+1) instead. **Guess:** that is the alternate state of an animated or opened tile; confirm by finding where byte +1 is written. 0x20 plays no part in sight. So a fence 0x11 blocks walking but not shots, a 0x13 wall blocks both, and a 0x82 corner post blocks only sight.
+If byte +1 of the tile def is non-zero, the tracer uses the next def (idx+1) instead. **Confirmed:** byte +1 is a runtime marker written only by the view builder `0x416480`, and it marks the *alternate* def, not the cell's own def. For each visible cell the builder clears byte +1 of the cell's own def, then, if the cell is drawn with its alternate def (idx+1), sets byte +1 of that alternate def to 1. The alternate is drawn when the def has flag 0x40 and a unit stands on the cell, or flag 0x48 / 0x50 with the neighbouring occupancy grids (cti.md). So the tracer's test reads the cell's own def, whose byte +1 the builder has just cleared, and the switch to idx+1 does not happen for a cell that is on screen. It is not an animated or opened state: the animation flags 0x100 and 0x200 never touch byte +1. A cell that is off screen keeps whatever byte +1 it had when last drawn. In practice the engine can treat sight as using the cell's own def. 0x20 plays no part in sight. So a fence 0x11 blocks walking but not shots, a 0x13 wall blocks both, and a 0x82 corner post blocks only sight.
 
 ## 2. The neighbour test (path search and helpers)
 
@@ -116,5 +116,5 @@ This is covered in `units.md` §4 and restated exactly here:
 
 ## Open guesses
 
-1. Tile def byte +1 switching the sight test to def idx+1 (an open/animated state?). Confirm by finding the writer of def byte +1.
-2. When two units become ready to step on the same tick, update order (unit slot ascending) decides who gets the cell. This is inferred from the update loop walking slots in order. Confirm by tracing `0x421630` / `0x421c90` end to end.
+1. Tile def byte +1: resolved, see section 1. Only open point: whether an off-screen cell can keep a stale byte +1 from an earlier frame and so change sight for a shot that crosses it. Confirm by checking whether the builder clears byte +1 of defs of cells outside the view (it clears only the cells it draws).
+2. Same-tick cell contest: resolved. The main tick calls `0x421c90` (slots 0-127, gang members), then `0x4217e0` (slots 128-199, neutrals), then `0x421630` (slots 200-215, cops), and each loop walks its slots in ascending order. A unit that starts a step writes its destination cell into its own record (`0x417e30` for the local player, `0x418240` for the others) at once, and the next-step check `0x417920` refuses a cell that another unit is stepping into. So the unit updated first in that order gets the cell, and the later one is blocked.

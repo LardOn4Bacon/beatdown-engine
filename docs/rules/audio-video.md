@@ -52,7 +52,7 @@ Playback never sets the sample rate (the buffers are created with frequency cont
 | 58 | 1.0 s stereo, 44.1 kHz | 1 | **recruit** a member (after the network message is sent, i.e. on success) | flat | `0x4123e0` |
 | 47 | 0.46 s mono. Quiet, bright | 1 | **give cash** click (each $20 transfer) | flat | `0x412b40` |
 | 37 | 0.60 s mono. Bright, two clicks | 2 | **ammo bought** at a clerk (on a successful purchase), and the **C key** press (change music track) | flat | `0x4127b0`, `0x412c20` |
-| 28 | 0.65 s mono, 44.1 kHz. Swells then fades | 1 | **a shop menu opens** (chemist click in cursor mode 12, and the second shop-menu toggle in mode 20). **Guess** on which shop each mode is; running a chemist and a clerk in the original would confirm it | flat | `0x411bd0` |
+| 28 | 0.65 s mono, 44.1 kHz. Swells then fades | 1 | **a panel slides open**: the chemist (candy) menu, opened by clicking a chemist in cursor mode 12, and the recruit menu, opened by the panel button (cursor mode 20). It plays only when that menu was not already open; closing the recruit menu is silent. Confirmed: mode 12 is set only for units in slots 190-199, the chemist slots (units.md), and mode 20 toggles menu state 2, which is the recruit menu (its item click calls the recruit routine `0x4123e0`) | flat | `0x411bd0` |
 | 29 | 0.79 s mono. Low | 1 | candy bought: **NOPAIN** ($60). Plays only if the dose is under the limit (no sound when the unit pays but is capped) | flat | `0x412570` |
 | 25 | 0.63 s stereo. Low, even | 1 | candy bought: **CRAZZ** ($70). Same limit rule | flat | `0x412570` |
 | 26 | 0.34 s mono | 1 | candy bought: **HEAL V** ($100) | flat | `0x412570` |
@@ -83,11 +83,16 @@ Loaded when a menu screen opens (`0x402620`, `0x402cd0`, `0x407550`). The pairin
 | 44 | 3 | short click or hover blip: played on pointer-over and on item click in lists and menus |
 | 45 | 2 | typing: played once per character entered in a name or text field (it follows a string-length call) |
 
-Only entry numbers are certain here (they come from the loader). The 43 and 44 roles are a **guess** from their call sites; hearing each screen in the original would confirm them. The engine can use 43 for "confirm", 44 for "hover or click" and 45 for typing without losing anything.
+**Confirmed from the call sites** (every menu screen uses the same pattern: `0x403500` title, `0x4041f0`, `0x404c60`, `0x405410`, `0x406010`, `0x406b90`, `0x407860`, `0x4084c0`, `0x408960`, `0x41b680`, `0x41c100`, `0x41cee0`):
+
+- **43** plays at the start of a screen's slide-in, and again at the moment a choice is made, just before the slide-out starts. After the slide-out the screen waits (`0x40c430`) until 43 has finished before it moves on.
+- **44** plays when the slide-in animation has finished (the screen is now ready), and again when the slide-out animation has finished after a choice.
+
+So 43 marks the start of a transition and 44 marks its end. Neither is a hover sound: no call of 43 or 44 is tied to the pointer moving over an item. The engine can play 43 when a menu starts sliding in or a choice is made, and 44 when a slide finishes.
 
 ## 2. CD music (Redbook tracks through MCI)
 
-The disc has 15 tracks: track 1 is the data track, tracks 2-15 are audio. The exe asks MCI for the track count and uses track numbers directly. **Guess:** the count is 15, because MCI counts the data track on a mixed-mode disc. The cue sheet numbering (audio from 2) and the exe's own start-up length check on track 2 both fit that. Reading the count on a real or emulated drive would confirm it. Approximate lengths from the disc's cue sheet, in seconds: 2 = 80.5, 3 = 201.7, 4 = 142.4, 5 = 301.3, 6 = 212.9, 7 = 151.7, 8 = 167.0, 9 = 259.8, 10 = 176.7, 11 = 380.4, 12 = 303.9, 13 = 232.1, 14 = 209.2, 15 = 218.3.
+The disc has 15 tracks: track 1 is the data track, tracks 2-15 are audio. The exe asks MCI for the track count and uses track numbers directly. **Confirmed: the count is 15.** The disc's cue sheet (`BEATDOWN.CUE`, in the CD image) lists exactly tracks 01 to 15: track 01 is `MODE2/2352` (the data track) and tracks 02 to 15 are `AUDIO`. MCI numbers tracks the same way on a mixed-mode disc, so the track count MCI reports is 15. Approximate lengths from the disc's cue sheet, in seconds: 2 = 80.5, 3 = 201.7, 4 = 142.4, 5 = 301.3, 6 = 212.9, 7 = 151.7, 8 = 167.0, 9 = 259.8, 10 = 176.7, 11 = 380.4, 12 = 303.9, 13 = 232.1, 14 = 209.2, 15 = 218.3.
 
 ### 2.1 Which track plays when
 
@@ -136,7 +141,7 @@ The map's settings block `+0x24` (u32, loaded at `0x472cf4`) is passed to `0x413
 
 - value **2 or more** plays exactly that track number and loops it as in 2.3. There is no range check on this path, so a value above the disc's track count plays nothing. Values 2, 3 and 4 would play the menu, win and lose tracks.
 - value **0 or 1** picks a random track as follows. Take the millisecond system clock (`timeGetTime`, not the game's `rand()`) modulo N. If the result is under 5, add 5. That is the track.
-  - With N = 15 (see the guess in section 2), the result is 0..14 and the track is **5..14**. In general the range is 5..N-1.
+  - With N = 15 (confirmed in section 2), the result is 0..14 and the track is **5..14**. In general the range is 5..N-1.
   - Tracks 5 to 9 each come up 2 times in 15 (the raw results 0-4 and 5-9 both land there). Tracks 10 to 14 each come up 1 time in 15.
   - Track 15 can never be picked at random.
 - The same random rule is used by the C key (it passes 0).
@@ -173,7 +178,7 @@ Launch the player, then wait in a loop (800 ms sleeps) until a window titled "Sm
 ### 4.4 Skip key and config
 
 - `res/beatdown.cfg` has only `DisplayFPS` and `Campaign`. **No cfg key skips or disables a movie.**
-- The exe has no skip code. The player itself decides. From the player's own help text: `/U1` disables only the pause control, so its **skip and quit controls stay on**. **Guess:** Esc quits and a key or click skips. Pressing keys during the original's intro would confirm which.
+- The exe has no skip code. The player itself decides. **Confirmed from `SMACKPLW.EXE`** (the disc's player, read as code): its window procedure queues key presses and characters, and the playback loop reads them one at a time. The keys are: **`.` (period) skips the current movie** and goes on to the next one; **Esc**, and closing the window, **quits** the player; **Space** pauses, but only if pause is enabled; **Enter** skips only while paused. The player's help text says `/U##` disables controls: 1 = pause, 2 = skip, 4 = quit. Every Beatdown command line uses `/U1` (the three intros and the ending), so pause is off and Space does nothing, Enter cannot skip because nothing can pause, and `.` and Esc stay active. Mouse button releases only bump counters that nothing reads, so **a click does not skip**. The intro sequence plays three movies in one player run, so `.` skips one movie and the next starts.
 - A port that replaces the player should skip on any key or click, play the three intros in the order above, and play the ending when the campaign is finished.
 
 ## How this was proven

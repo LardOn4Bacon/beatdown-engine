@@ -42,7 +42,7 @@ Only the fields the rules use:
 - A living victim's cash cap drops by 5 per mugging, but never below 15 ("a mugged pedestrian has less cash next time").
 - Neutrals (slots 128-199) earn back +5 cash every 15 s up to their cap (`0x4217e0`).
 - A victim whose cash marker is still showing (`+0x92`, about 0.6 s after the last payout) can't be mugged again until it ends.
-- Who can be mugged: any unit with cash, alive or dead. Type 10 has cap 0 and never has cash, which fits the manual's "ammo clerks are mug-resistant". **guess** on the name, see units.md.
+- Who can be mugged: any unit with cash, alive or dead. Type 10 has cap 0 and never has cash. The ammo clerk is type 17, not type 10 (units.md), and the mug cursor is offered only for types 11-14 or a dead body (`0x412880`), so type 10 cannot be mugged either. What type 10 is remains a guess (units.md).
 
 ### Hookers and The Don (`0x401480`, `0x401810`)
 
