@@ -435,3 +435,26 @@ add_test(NAME headless_drivers
 set_tests_properties(headless_drivers PROPERTIES
   DEPENDS gen_fixtures
 )
+add_test(NAME osk_menu
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/osk_menu.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+    ${CMAKE_SOURCE_DIR}/tests
+)
+set_tests_properties(osk_menu PROPERTIES
+  DEPENDS gen_fixtures
+  ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy"
+)
+add_test(NAME steam_shortcut
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/steam_shortcut.sh
+)
+add_test(NAME launch_gamescope
+  COMMAND bash ${CMAKE_SOURCE_DIR}/tests/launch_gamescope.sh
+    ${CMAKE_SOURCE_DIR}/launch-beatdown.sh
+    ${CMAKE_SOURCE_DIR}/launch-beatdown-gamescope.sh
+    $<TARGET_FILE:beatdown>
+    ${CMAKE_CURRENT_BINARY_DIR}/fixtures
+)
+set_tests_properties(launch_gamescope PROPERTIES
+  DEPENDS gen_fixtures
+)

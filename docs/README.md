@@ -32,7 +32,7 @@ Extract the aarch64 tarball into its own directory. Copy `beatdown.conf.example`
 ./launch-beatdown.sh
 ```
 
-The script `cd`s to its directory, sets `SDL_VIDEODRIVER=wayland,x11` when that variable is unset and `--headless` was not passed (Wayland, then X11), and passes `--data` from the environment or `beatdown.conf`. `--headless` forces the dummy video and audio drivers in the engine, even if `SDL_VIDEODRIVER` is already set.
+The script `cd`s to its directory, sets `SDL_VIDEODRIVER=wayland,x11` when that variable is unset and `--headless` was not passed (Wayland, then X11), and passes `--data` from the environment or `beatdown.conf`. Inside Gamescope it asks for Wayland only. `--headless` forces the dummy video and audio drivers in the engine, even if `SDL_VIDEODRIVER` is already set. `launch-beatdown-gamescope.sh` is the Game Mode helper.
 
 ### KDE desktop
 
@@ -40,9 +40,9 @@ Keep `beatdown.desktop` next to `launch-beatdown.sh` and copy it to `~/.local/sh
 
 ### Steam Game Mode (non-Steam game)
 
-1. Desktop Mode: Steam, Games, Add a Non-Steam Game to My Library.
-2. Choose `launch-beatdown.sh` (enable "all files" if the picker hides scripts).
-3. Return to Game Mode. Steam launches non-Steam games under Gamescope. The script asks SDL for Wayland first, which is what Gamescope provides.
+1. Desktop Mode: open Steam once, then run `./install-steam-shortcut.sh` from the bundle. That registers `launch-beatdown.sh` and backs up `shortcuts.vdf`.
+2. Or add it by hand: Games, Add a Non-Steam Game, choose `launch-beatdown.sh` (enable "all files" if the picker hides scripts).
+3. Return to Game Mode. Steam launches non-Steam games under Gamescope at 1920x1080. The script asks SDL for Wayland. 640x480 integer-scales 2x to 1280x960, letterboxed.
 4. Set `BEATDOWN_DATA` in the game's launch options if you do not use `beatdown.conf`, for example `BEATDOWN_DATA=/home/armada/Games/Beatdown %command%`.
 
 Rear buttons: [DEVICE.md](DEVICE.md).
@@ -92,7 +92,7 @@ On a map, X attacks when the cursor is on a living unit that is not in the playe
 
 `--mission NAME` loads that campaign key (`m1`) or map path and logs the objectives, starting gangs, carried cash, and triggers, then the objective state and `result win|lose|play tick=N`. `--menu-script` replays the same controller lines through the menus. `--sim-ticks` still draws only the last frame. With no `--map`, `--mission`, or `--viewer`, the engine opens the main menu.
 
-The menus are controller-driven: main, campaign, continue, skirmish, options, pause (Start), and quit. No menu art is specified, so they are drawn with the engine font. Back opens the on-screen keyboard when a text field is focused. Campaign progress is saved under the XDG data dir (`$XDG_DATA_HOME/beatdown/campaign.progress`, or `$HOME/.local/share/...`), not in the game folder. `BEATDOWN_PROGRESS` overrides that path. Skirmish lists `mp*.map`. Setup follows `docs/rules/skirmish-setup.md`: money, units, hp and ammo come from the map records, empty gangs are deleted, gang 4 is computer-run, and win/loss is checked every 4000 ms. On one device the other occupied gangs are computer opponents instead of being deleted (`docs/engine/skirmish-ai.md`). The skirmish menu's opponents row (1-3, default every slot the map occupies), predictability row, and difficulty row (easy, normal, hard) move with the d-pad or the left stick, the same as the other menus. Normal is the default. The choice is saved in the settings file. `--skirmish-opponents 0` keeps the original delete-and-end path. `--seed N` fixes the skirmish session seed. `--skirmish-difficulty hard` is the computer behaviour from before the slider. `--ai-player` also drives gang 0, so a headless sim can reach the WIN or LOSS screen with no input. Those flags are also accepted with `--menu-script` and apply when the script starts an mp map (`docs/engine/skirmish-ai.md`). On a skirmish, a computer member with no route and no target inside 350 px walks toward the nearest enemy so the match can end. That seek is not campaign behaviour.
+The menus are controller-driven: main, campaign, continue, skirmish, options, pause (Start), and quit. No menu art is specified, so they are drawn with the engine font. A on the campaign name row opens the on-screen keyboard. Back or F2 still opens it too. Inside the keyboard, A types, B deletes, X inserts a space, and Y or Start confirms. Campaign progress is saved under the XDG data dir (`$XDG_DATA_HOME/beatdown/campaign.progress`, or `$HOME/.local/share/...`), not in the game folder. `BEATDOWN_PROGRESS` overrides that path. Skirmish lists `mp*.map`. Setup follows `docs/rules/skirmish-setup.md`: money, units, hp and ammo come from the map records, empty gangs are deleted, gang 4 is computer-run, and win/loss is checked every 4000 ms. On one device the other occupied gangs are computer opponents instead of being deleted (`docs/engine/skirmish-ai.md`). The skirmish menu's opponents row (1-3, default every slot the map occupies), predictability row, and difficulty row (easy, normal, hard) move with the d-pad or the left stick, the same as the other menus. Normal is the default. The choice is saved in the settings file. `--skirmish-opponents 0` keeps the original delete-and-end path. `--seed N` fixes the skirmish session seed. `--skirmish-difficulty hard` is the computer behaviour from before the slider. `--ai-player` also drives gang 0, so a headless sim can reach the WIN or LOSS screen with no input. Those flags are also accepted with `--menu-script` and apply when the script starts an mp map (`docs/engine/skirmish-ai.md`). On a skirmish, a computer member with no route and no target inside 350 px walks toward the nearest enemy so the match can end. That seek is not campaign behaviour.
 
 On a map, the left stick moves the cursor. A selects the player's unit under the cursor, and holding A drags a box. Paddle 1 adds to the selection. X attacks an enemy under the cursor, and orders a walk when the cursor is on open ground. A group whose spread is under 133 px keeps its shape. Paddle 2 queues that cell. Y stops. B deselects. With nothing selected it does nothing, so a normal match cannot fall through to the milestone-1 input test (four colored squares and the button line). `--debug` restores that close. The shoulders cycle the player's units. The triggers are control groups 1 and 2: hold paddle 1 and pull a trigger to store the selection, pull it alone to recall. `--script` replays timed lines on a fixed 16 ms step. `button`, `axis`, and `cursor` are controller input. Three more lines name units and cells directly, so a script does not need the camera, the cursor, or the shoulders (shoulder-cycle recenters the camera and replaces the selection):
 
@@ -126,7 +126,7 @@ Options (from the main menu) is controller-driven: music volume, SFX volume, ski
 
 ### Armada OS / Gamescope
 
-The Fedora aarch64 archive and the x86_64 archive both contain `launch-beatdown.sh`, `setup-from-disc.sh`, and `beatdown.desktop` next to the binary.
+The Fedora aarch64 archive and the x86_64 archive both contain `launch-beatdown.sh`, `launch-beatdown-gamescope.sh`, `setup-from-disc.sh`, `install-steam-shortcut.sh`, `steam_shortcut.py`, `beatdown.desktop`, and `beatdown-gamescope.desktop` next to the binary.
 
 Bring your own files from a BIN/CUE of a Beatdown disc you legally own. The script only reads the image. From the extracted bundle:
 
@@ -140,11 +140,11 @@ On atomic Armada the host is read-only (`rpm-ostree` is not usable). If `unshiel
 
 Files land in `${XDG_DATA_HOME:-~/.local/share}/beatdown/game`: `data/` from the InstallShield "Program Executable Files" group in `DATA1.CAB`, `music/` as `trackNN.flac` (or `.wav`) for audio tracks 2-15, and `movies/` from `VIDIWELL/*.SMK`. A second argument replaces that directory. The split image is written there too, so leave about 1 GB free for the temp files and the install. The script writes `beatdown.conf` next to `launch-beatdown.sh` and installs a desktop launcher. Re-running skips a step that already finished for this image.
 
-Then add `launch-beatdown.sh` to Steam as a non-Steam game:
+Then register Steam / Game Mode:
 
-1. Desktop Mode: Steam, Games, Add a Non-Steam Game to My Library. Show all files and choose `launch-beatdown.sh`. In Properties, set START IN to the bundle directory and the name to Beatdown.
-2. Game Mode: Gamescope provides Wayland. The script asks SDL for Wayland first. Leave the launch options empty when `beatdown.conf` is next to the script.
-3. The shipped `beatdown.desktop` stays next to `launch-beatdown.sh` (`%k` is that file's own directory). The setup script's launcher is the same entry with the bundle path filled in, under `~/.local/share/applications/`.
+1. Desktop Mode: open Steam once, then `./install-steam-shortcut.sh` (or `./setup-from-disc.sh --steam DISC.cue`). The helper backs up `shortcuts.vdf` and leaves other shortcuts alone.
+2. Game Mode: Gamescope provides Wayland at 1920x1080. The script asks SDL for Wayland. Leave the launch options empty when `beatdown.conf` is next to the script.
+3. The shipped `beatdown.desktop` stays next to `launch-beatdown.sh` (`%k` is that file's own directory). The setup script's launcher is the same entry with the bundle path filled in, under `~/.local/share/applications/`. `beatdown-gamescope.desktop` starts the Gamescope helper.
 
 To point at files you already have, skip the disc script. Copy `beatdown.conf.example` to `beatdown.conf` and set `data=`, `music=`, and `movies=` yourself. The same keys in the XDG settings file are used when `beatdown.conf` does not set them.
 

@@ -1,0 +1,7 @@
+# Campaign name row: Back still opens the OSK. Start closes it.
+0 button a down
+16 button a up
+32 button back down
+48 button back up
+64 button start down
+80 button start up

@@ -600,6 +600,7 @@ ShellCommand Shell::Confirm() {
       command.kind = ShellCommand::Kind::Quit;
       break;
     case kActName:
+      command.kind = ShellCommand::Kind::OpenOsk;
       break;
     case kActBegin: {
       Profile fresh;

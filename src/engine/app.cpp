@@ -687,6 +687,23 @@ int Run(const Options& options) {
     SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
     Log("headless: forcing SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy");
+  } else {
+    // Gamescope Game Mode sets GAMESCOPE_WAYLAND_DISPLAY. Steam sets
+    // SteamAppId. Neither should abort startup. If Gamescope named a
+    // Wayland socket and WAYLAND_DISPLAY is empty, use that socket.
+    const char* gamescope = std::getenv("GAMESCOPE_WAYLAND_DISPLAY");
+    const char* wayland = std::getenv("WAYLAND_DISPLAY");
+    if (gamescope != nullptr && gamescope[0] != '\0') {
+      Log(std::string("gamescope: GAMESCOPE_WAYLAND_DISPLAY=") + gamescope);
+      if (wayland == nullptr || wayland[0] == '\0') {
+        SDL_setenv("WAYLAND_DISPLAY", gamescope, 1);
+        Log("gamescope: WAYLAND_DISPLAY set from GAMESCOPE_WAYLAND_DISPLAY");
+      }
+    }
+    const char* steam_app = std::getenv("SteamAppId");
+    if (steam_app != nullptr && steam_app[0] != '\0') {
+      Log(std::string("steam: SteamAppId=") + steam_app);
+    }
   }
 
   // KDE at 1.5x reports the 1920x1080 panel as a 1280x720 desktop. SDL 2.32
@@ -1027,6 +1044,13 @@ int Run(const Options& options) {
         quit = true;
         return;
       }
+      if (command.kind == ShellCommand::Kind::OpenOsk) {
+        osk.text = shell.name();
+        osk.Open();
+        name_osk = true;
+        Log("osk open");
+        return;
+      }
       if (command.kind == ShellCommand::Kind::OpenViewer) {
         // The main-menu VIEWER row is only built when --debug is set. Refuse
         // the command anyway so a scripted confirm cannot open it.
@@ -1079,12 +1103,24 @@ int Run(const Options& options) {
       if (frame_input.Pressed(Action::Cancel)) {
         osk.Backspace();
       }
-      if (frame_input.Pressed(Action::Menu) || frame_input.Pressed(Action::Osk)) {
-        osk.Close();
+      if (frame_input.Pressed(Action::Command1)) {
+        if (osk.Space() == OskResult::Append) {
+          mixer.PlaySfx(SfxId::Typing);
+        }
+      }
+      // Y, Start, or Back/F2 close. B on an empty field also closes, so the
+      // keyboard cannot trap a controller-only session.
+      if (frame_input.Pressed(Action::Command2) || frame_input.Pressed(Action::Menu) ||
+          frame_input.Pressed(Action::Osk)) {
+        osk.Confirm();
       }
       if (!osk.open && name_osk) {
         shell.SetName(osk.text);
         name_osk = false;
+        Log("osk close");
+        Log("campaign name=" + shell.name());
+      } else if (!osk.open) {
+        Log("osk close");
       }
     } else if (shell.screen != ShellScreen::Hidden) {
       int dir = 0;
@@ -1118,12 +1154,11 @@ int Run(const Options& options) {
       }
       if (frame_input.Pressed(Action::Osk) && shell.TextField()) {
         osk.text = shell.name();
-        osk.col = 0;
-        osk.row = 0;
-        osk.open = true;
+        osk.Open();
         name_osk = true;
+        Log("osk open");
       }
-      if (frame_input.Pressed(Action::Confirm)) {
+      if (frame_input.Pressed(Action::Confirm) && !osk.open) {
         const Uint32 buttons = SDL_GetMouseState(nullptr, nullptr);
         const bool mouse = (buttons & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0;
         if (mouse) {
@@ -1186,7 +1221,8 @@ int Run(const Options& options) {
             }
           }
         } else if (menu.index == 3) {
-          osk.open = true;
+          osk.Open();
+          Log("osk open");
         }
         menu.open = false;
       }
@@ -1379,7 +1415,8 @@ int Run(const Options& options) {
         menu.index = 0;
       }
       if (frame_input.Pressed(Action::Osk)) {
-        osk.open = true;
+        osk.Open();
+        Log("osk open");
       }
     }
 

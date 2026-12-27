@@ -28,7 +28,7 @@ enum class ShellScreen {
 enum class PlayKind { None, Campaign, Skirmish, Direct };
 
 struct ShellCommand {
-  enum class Kind { None, Quit, OpenViewer, StartMission, CloseMission } kind = Kind::None;
+  enum class Kind { None, Quit, OpenViewer, StartMission, CloseMission, OpenOsk } kind = Kind::None;
   std::string path;
   int mission = 0;
   // -1: every opponent slot the map occupies. 0: spec delete. 1-3: keep that many.

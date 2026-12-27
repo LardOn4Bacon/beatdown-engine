@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Beatdown (Gamescope)
+GenericName=Beatdown engine
+Comment=Clean-room Beatdown engine in a 1920x1080 Gamescope session. Bring your own legally owned game files.
+Exec=sh -c "cd \"\\$(dirname \"%k\")\" && exec ./launch-beatdown-gamescope.sh"
+Terminal=false
+Categories=Game;
+StartupNotify=false
+Icon=applications-games
