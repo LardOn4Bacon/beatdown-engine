@@ -493,12 +493,11 @@ std::string MapRenderer::Paint(uint8_t* pixels, int dest_w, int dest_h, int orig
     scale = 1;
   }
   const size_t count = static_cast<size_t>(dest_w) * static_cast<size_t>(dest_h);
+  const uint32_t clear = static_cast<uint32_t>(kClear.r) | (static_cast<uint32_t>(kClear.g) << 8) |
+                         (static_cast<uint32_t>(kClear.b) << 16) | 0xff000000u;
+  auto* clear_px = reinterpret_cast<uint32_t*>(pixels);
   for (size_t i = 0; i < count; ++i) {
-    uint8_t* p = pixels + i * 4;
-    p[0] = kClear.r;
-    p[1] = kClear.g;
-    p[2] = kClear.b;
-    p[3] = 255;
+    clear_px[i] = clear;
   }
   if (!loaded_ || map_.width == 0 || map_.height == 0) {
     return {};
@@ -570,6 +569,44 @@ std::string MapRenderer::Paint(uint8_t* pixels, int dest_w, int dest_h, int orig
           if (frame->empty || frame->width <= 0 || frame->height <= 0) {
             continue;
           }
+          const Color* colors = palette_.colors.data();
+          const size_t color_count = palette_.colors.size();
+          if (scale == 1) {
+            const int x0 = std::max(0, origin_x - left);
+            const int y0 = std::max(0, origin_y - top);
+            const int x1 = std::min(frame->width, origin_x + dest_w - left);
+            const int y1 = std::min(frame->height, origin_y + dest_h - top);
+            for (int py = y0; py < y1; ++py) {
+              const int16_t* src = frame->pixels.data() + static_cast<size_t>(py * frame->width);
+              uint8_t* dst = pixels + (static_cast<size_t>(top + py - origin_y) * static_cast<size_t>(dest_w) +
+                                       static_cast<size_t>(left + x0 - origin_x)) *
+                                          4;
+              for (int px = x0; px < x1; ++px) {
+                const int16_t sample = src[px];
+                if (sample < 0) {
+                  dst += 4;
+                  continue;
+                }
+                int index = sample;
+                if (remap != nullptr) {
+                  if (index > 255) {
+                    return "tile palette index is outside 0..255";
+                  }
+                  index = remap[index];
+                }
+                if (index < 0 || static_cast<size_t>(index) >= color_count) {
+                  return "tile palette index " + std::to_string(index) + " is outside the game palette";
+                }
+                const Color color = colors[static_cast<size_t>(index)];
+                dst[0] = color.r;
+                dst[1] = color.g;
+                dst[2] = color.b;
+                dst[3] = 255;
+                dst += 4;
+              }
+            }
+            continue;
+          }
           for (int py = 0; py < frame->height; ++py) {
             for (int px = 0; px < frame->width; ++px) {
               const int16_t sample = frame->pixels[static_cast<size_t>(py * frame->width + px)];
@@ -583,14 +620,14 @@ std::string MapRenderer::Paint(uint8_t* pixels, int dest_w, int dest_h, int orig
                 }
                 index = remap[index];
               }
-              if (index < 0 || static_cast<size_t>(index) >= palette_.colors.size()) {
+              if (index < 0 || static_cast<size_t>(index) >= color_count) {
                 return "tile palette index " + std::to_string(index) + " is outside the game palette";
               }
               const int world_x = left + px;
               const int world_y = top + py;
               const int rel_x = world_x - origin_x;
               const int rel_y = world_y - origin_y;
-              if (scale > 1 && (rel_x < 0 || rel_y < 0 || (rel_x % scale) != 0 || (rel_y % scale) != 0)) {
+              if (rel_x < 0 || rel_y < 0 || (rel_x % scale) != 0 || (rel_y % scale) != 0) {
                 continue;
               }
               const int dx = FloorDiv(rel_x, scale);
@@ -598,7 +635,7 @@ std::string MapRenderer::Paint(uint8_t* pixels, int dest_w, int dest_h, int orig
               if (dx < 0 || dy < 0 || dx >= dest_w || dy >= dest_h) {
                 continue;
               }
-              const Color color = palette_.colors[static_cast<size_t>(index)];
+              const Color color = colors[static_cast<size_t>(index)];
               uint8_t* out = pixels + (static_cast<size_t>(dy) * static_cast<size_t>(dest_w) + static_cast<size_t>(dx)) * 4;
               out[0] = color.r;
               out[1] = color.g;

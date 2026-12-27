@@ -137,10 +137,25 @@ int FacingForStep(int dx, int dy);
 // does not count. docs/rules/pathing.md section 1.
 bool HasMoveBits(uint16_t flags, uint16_t mask);
 
+// Reused by Playfield::Search so a skirmish seek does not allocate the open
+// list on every hunt. FindRoute still works with a null scratch.
+struct RouteScratch {
+  struct Node {
+    int f = 0;
+    int g = 0;
+    int index = 0;
+  };
+  std::vector<int> parent;
+  std::vector<int> best;
+  std::vector<char> closed;
+  std::vector<Node> open;
+  std::vector<uint8_t> occ;
+};
+
 // 8-way A* from docs/rules/pathing.md. `occupied` is optional (1 = a unit).
 // The searcher's own cell must not be marked occupied.
 Route FindRoute(int width, int height, const uint16_t* flags, const uint8_t* occupied, int sx, int sy, int gx,
-                int gy);
+                int gy, RouteScratch* scratch = nullptr);
 
 void DrawPathMarks(Framebuffer& fb, int camera_x, int camera_y, const std::vector<GridCell>& cells);
 
@@ -358,6 +373,7 @@ class Playfield {
   bool Taken(int x, int y, int self) const;
   void FillOccupied(std::vector<uint8_t>& occ, int self) const;
   Route Search(int self, int sx, int sy, int gx, int gy) const;
+  mutable RouteScratch search_scratch_{};
   bool AllowStep(int cx, int cy, int nx, int ny) const;
   int StepDuration(const Actor& actor) const;
   int Rand();
@@ -442,7 +458,7 @@ class Playfield {
   std::vector<int> groups_[kControlGroups];
   int group_index_ = 0;
   int64_t now_ = 0;
-  // audio-video.md: chemist click is cursor mode 12, shop-menu toggle is mode 20.
+  // units.md / audio-video.md: mode 10 ammo clerk, mode 12 chemist.
   int cursor_mode_ = 0;
   int shop_toggles_ = 0;
   int64_t last_order_ms_ = 0;

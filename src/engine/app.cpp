@@ -928,6 +928,7 @@ int Run(const Options& options) {
   bool mission_music = false;
   bool music_key = false;
   bool menu_held = false;
+  ShellScreen heard_screen = ShellScreen::Hidden;
   double video_us = 0;
   if (shell.skip_intro() && !options.headless) {
     Log("intro skipped");
@@ -1013,13 +1014,26 @@ int Run(const Options& options) {
       if (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_c && event.key.repeat == 0) {
         music_key = true;
       }
-      if (event.type == SDL_KEYDOWN || event.type == SDL_MOUSEBUTTONDOWN) {
+      // audio-video.md 4.4: '.' skips the current movie, Esc quits the player.
+      // Space does nothing while pause is disabled, and a click does not skip.
+      if (event.type == SDL_KEYDOWN && event.key.repeat == 0 &&
+          (event.key.keysym.sym == SDLK_PERIOD || event.key.keysym.sym == SDLK_ESCAPE)) {
         skip_key = true;
       }
       input.HandleEvent(event);
     }
 
     const bool shell_up = shell.screen != ShellScreen::Hidden;
+    // audio-video.md: 43 starts a menu transition or a choice, 44 marks the
+    // end of that transition. These menus do not slide, so 44 follows 43 on
+    // the same frame the screen appears. Neither sound is a hover.
+    if (shell.screen != heard_screen) {
+      if (shell_up) {
+        mixer.PlaySfx(SfxId::MenuConfirm);
+        mixer.PlaySfx(SfxId::MenuClick);
+      }
+      heard_screen = shell.screen;
+    }
     const bool ui = osk.open || menu.open || viewer.open || maps.listing || shell_up;
     input.SetCursorEnabled(!ui);
     const bool playing = maps.active && shell.screen == ShellScreen::Hidden;
@@ -1086,7 +1100,7 @@ int Run(const Options& options) {
     };
 
     if (video.open()) {
-      if (skip_key || frame_input.Pressed(Action::Confirm) || frame_input.Pressed(Action::Menu)) {
+      if (skip_key) {
         Log("video skipped");
         video.Close();
         mixer.SetMusicPaused(false);
@@ -1134,7 +1148,6 @@ int Run(const Options& options) {
         nav_dy = 0;
       } else if (dir != nav_dy || nav_hold >= 0.18f) {
         shell.Move(dir);
-        mixer.PlaySfx(SfxId::MenuClick);
         nav_dy = dir;
         nav_hold = 0.f;
       } else {

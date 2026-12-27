@@ -1,6 +1,7 @@
 #include "engine/framebuffer.hpp"
 
 #include <algorithm>
+#include <cstdint>
 
 namespace bd {
 
@@ -22,13 +23,12 @@ void Framebuffer::FillRect(int x, int y, int w, int h, Color color) {
   if (x0 >= x1 || y0 >= y1) {
     return;
   }
+  const uint32_t packed = static_cast<uint32_t>(color.r) | (static_cast<uint32_t>(color.g) << 8) |
+                          (static_cast<uint32_t>(color.b) << 16) | (static_cast<uint32_t>(color.a) << 24);
   for (int yy = y0; yy < y1; ++yy) {
     uint8_t* row = pixels_.data() + static_cast<size_t>(yy * pitch_ + x0 * 4);
     for (int xx = x0; xx < x1; ++xx) {
-      row[0] = color.r;
-      row[1] = color.g;
-      row[2] = color.b;
-      row[3] = color.a;
+      *reinterpret_cast<uint32_t*>(row) = packed;
       row += 4;
     }
   }

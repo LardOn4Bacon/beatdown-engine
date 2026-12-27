@@ -148,16 +148,47 @@ std::string BlitFrame(uint8_t* pixels, int dest_w, int dest_h, int origin_x, int
   if (static_cast<int>(frame.pixels.size()) < frame.width * frame.height) {
     return "unit frame is missing pixels";
   }
+  const Color* colors = palette.colors.data();
+  const size_t color_count = palette.colors.size();
+  if (scale == 1 && pixels != nullptr) {
+    const int x0 = std::max(0, origin_x - left);
+    const int y0 = std::max(0, origin_y - top);
+    const int x1 = std::min(frame.width, origin_x + dest_w - left);
+    const int y1 = std::min(frame.height, origin_y + dest_h - top);
+    for (int py = y0; py < y1; ++py) {
+      const int16_t* src = frame.pixels.data() + static_cast<size_t>(py * frame.width);
+      uint8_t* dst = pixels + (static_cast<size_t>(top + py - origin_y) * static_cast<size_t>(dest_w) +
+                               static_cast<size_t>(left + x0 - origin_x)) *
+                                  4;
+      for (int px = x0; px < x1; ++px) {
+        const int16_t sample = src[px];
+        if (sample < 0) {
+          dst += 4;
+          continue;
+        }
+        if (sample > 255 || static_cast<size_t>(sample) >= color_count) {
+          return "unit palette index " + std::to_string(sample) + " is outside the game palette";
+        }
+        const Color color = colors[static_cast<size_t>(sample)];
+        dst[0] = color.r;
+        dst[1] = color.g;
+        dst[2] = color.b;
+        dst[3] = 255;
+        dst += 4;
+      }
+    }
+    return {};
+  }
   for (int py = 0; py < frame.height; ++py) {
     for (int px = 0; px < frame.width; ++px) {
       const int16_t sample = frame.pixels[static_cast<size_t>(py * frame.width + px)];
       if (sample < 0) {
         continue;
       }
-      if (sample > 255 || static_cast<size_t>(sample) >= palette.colors.size()) {
+      if (sample > 255 || static_cast<size_t>(sample) >= color_count) {
         return "unit palette index " + std::to_string(sample) + " is outside the game palette";
       }
-      const Color color = palette.colors[static_cast<size_t>(sample)];
+      const Color color = colors[static_cast<size_t>(sample)];
       Plot(pixels, dest_w, dest_h, origin_x, origin_y, scale, left + px, top + py, color);
     }
   }

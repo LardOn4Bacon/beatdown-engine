@@ -108,4 +108,16 @@ The opening hold is where the grace period lives. The hard formula runs first, i
 
 A gang of one is all committed, so the wave row does not change `mpfar`. The mate-target row does not either, because there is no second member to join. Those two are for a larger gang. The hold, the cadence, the delays, and the aggro radius are what stretch a one-member match.
 
+## Late-match finish (engine deviation)
+
+Outnumbered regroup and the home-guard wave can last forever when the other gang stands still. After a finish clock the same rolls still run, then the member hunts the nearest enemy and every living member is committed. The clocks sit after the easy opening hold (cap 52 s) and after the seed-21 `mpfar` easy match (about 56 s), and after the 8000-tick hard pin (128 s):
+
+| difficulty | finish clock |
+|---|---|
+| easy | 64000 ms |
+| normal | 48000 ms |
+| hard | 160000 ms |
+
+Hard does not regroup when outnumbered. Its clock only drops a late idle or a late re-pick so two remaining gangs close. A hard run that ends before 160 s, including the pinned 8000-tick hashes, stays the pre-change log.
+
 Joining a mate and refusing the weakest target do not draw a random number. The repick chance is the hard chance, so a softer setting does not skip a roll the hard path would have taken. The same seed and the same predictability still produce one log per difficulty, and the hard log matches the log from before difficulty existed.

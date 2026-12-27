@@ -319,6 +319,23 @@ case "$kind" in
     fi
     rm -f "$hard" "$normal" "$easy" "$hard2" "$normal2" "$easy2" "$pinned"
     ;;
+  finish)
+    # Idle player, four members a gang. Easy and normal used to stall on
+    # outnumbered regroup. Every seed here has to reach WIN or LOSS.
+    for diff in hard normal easy; do
+      for seed in 1 2 4 6; do
+        "$bin" --headless --data "$data" --mission maps/mppack.map \
+          --skirmish-opponents 3 --skirmish-predict mixed --skirmish-difficulty "$diff" \
+          --seed "$seed" --sim-ticks 12000 >"$log" 2>&1 \
+          || { echo "finish run failed diff=$diff seed=$seed" >&2; cat "$log" >&2; exit 1; }
+        if ! grep -E -q 'result (win|lose)' "$log"; then
+          echo "finish stalled diff=$diff seed=$seed" >&2
+          grep -E 'result |gangs |decide=seek-retreat|decide=seek-finish' "$log" | tail -20 >&2
+          exit 1
+        fi
+      done
+    done
+    ;;
   *)
     echo "unknown skirmish kind $kind" >&2
     exit 2
