@@ -1,6 +1,7 @@
 #include "engine/bindings.hpp"
 #include "engine/cursor.hpp"
 #include "engine/datadir.hpp"
+#include "engine/font.hpp"
 #include "engine/framebuffer.hpp"
 #include "engine/osk.hpp"
 #include "engine/pattern.hpp"
@@ -167,20 +168,49 @@ void TestOsk() {
   CHECK(osk.FocusLabel() == "A");
   CHECK(osk.Activate() == bd::OskResult::Append);
   CHECK(osk.text == "A");
+  CHECK(osk.Space() == bd::OskResult::Append);
+  CHECK(osk.text == "A ");
   osk.row = 4;
   osk.col = 0;
   CHECK(osk.FocusLabel() == "BKSP");
   osk.Move(1, 0);
+  CHECK(osk.FocusLabel() == "CLEAR");
+  CHECK(osk.Activate() == bd::OskResult::Backspace);
+  CHECK(osk.text.empty());
+  osk.Move(1, 0);
   CHECK(osk.FocusLabel() == "DONE");
   CHECK(osk.Activate() == bd::OskResult::Close);
   CHECK(!osk.open);
-  osk.open = true;
+  osk.Open();
   osk.text = "AB";
   CHECK(osk.Backspace() == bd::OskResult::Backspace);
   CHECK(osk.text == "A");
   osk.text.clear();
   CHECK(osk.Backspace() == bd::OskResult::Close);
   CHECK(!osk.open);
+  osk.Open();
+  osk.text = "NAME";
+  CHECK(osk.Confirm() == bd::OskResult::Close);
+  CHECK(!osk.open);
+  CHECK(osk.text == "NAME");
+  CHECK(bd::Osk::kLegend == "A:TYPE  B:DEL  X:SPACE  Y/START:DONE");
+  CHECK(bd::TextWidth(bd::Osk::kLegend, 1) < 640);
+
+  bd::Framebuffer fb(640, 480);
+  osk.Open();
+  osk.text = "ACE";
+  bd::DrawOsk(fb, osk);
+  bool legend_ink = false;
+  for (int y = 480 - 32 - 16; y < 480 - 32 && !legend_ink; ++y) {
+    for (int x = 0; x < 640; ++x) {
+      const bd::Color px = fb.At(x, y);
+      if (px.r == 232 && px.g == 224 && px.b == 208) {
+        legend_ink = true;
+        break;
+      }
+    }
+  }
+  CHECK(legend_ink);
 }
 
 void TestPattern() {

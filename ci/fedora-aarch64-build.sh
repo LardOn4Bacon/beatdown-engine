@@ -12,7 +12,7 @@ fi
 export CMAKE_POLICY_VERSION_MINIMUM=3.5
 
 dnf install -y --setopt=install_weak_deps=False \
-  gcc-c++ cmake pkgconf-pkg-config make \
+  gcc-c++ cmake pkgconf-pkg-config make python3 \
   wayland-devel wayland-protocols-devel libxkbcommon-devel libdecor-devel \
   libX11-devel libXext-devel libXcursor-devel libXfixes-devel libXi-devel \
   libXrandr-devel libXScrnSaver-devel libXrender-devel \
@@ -113,12 +113,17 @@ mkdir -p "$stage"
 cp build/beatdown "$stage/beatdown"
 cp config/bindings.cfg "$stage/bindings.cfg"
 cp launch-beatdown.sh "$stage/launch-beatdown.sh"
+cp launch-beatdown-gamescope.sh "$stage/launch-beatdown-gamescope.sh"
 cp packaging/setup-from-disc.sh "$stage/setup-from-disc.sh"
+cp packaging/install-steam-shortcut.sh "$stage/install-steam-shortcut.sh"
+cp packaging/steam_shortcut.py "$stage/steam_shortcut.py"
 cp packaging/beatdown.desktop "$stage/beatdown.desktop"
+cp packaging/beatdown-gamescope.desktop "$stage/beatdown-gamescope.desktop"
 desktop-file-validate packaging/beatdown.desktop "$stage/beatdown.desktop"
+desktop-file-validate packaging/beatdown-gamescope.desktop "$stage/beatdown-gamescope.desktop"
 cp beatdown.conf.example "$stage/beatdown.conf.example"
 cp docs/DEVICE.md "$stage/DEVICE.md"
-chmod +x "$stage/beatdown" "$stage/launch-beatdown.sh" "$stage/setup-from-disc.sh"
+chmod +x "$stage/beatdown" "$stage/launch-beatdown.sh" "$stage/launch-beatdown-gamescope.sh" "$stage/setup-from-disc.sh" "$stage/install-steam-shortcut.sh"
 file "$stage/beatdown" | grep -q 'ARM aarch64'
 
 is_system_lib() {
@@ -237,6 +242,7 @@ cat >"$stage/README.txt" <<'EOF'
 Beatdown engine, Fedora 44 aarch64.
 Clean-room build. This archive contains no game data.
 Launch with ./launch-beatdown.sh from this directory.
+Game Mode can also use ./launch-beatdown-gamescope.sh.
 libSDL2-2.0.so.0 is a real file next to the binary (rpath $ORIGIN).
 Mesa libGL / libEGL are not bundled; the device driver is used.
 setup-from-disc.sh reads a BIN/CUE into data/, music/ and movies/ and writes beatdown.conf.
@@ -246,6 +252,7 @@ Fedora's toolbox image needs genisoimage for isoinfo; the 7zip package is not th
 Point --data, BEATDOWN_DATA, or beatdown.conf at Beatdown files you legally own.
 music= in that file, or --music, is a folder of ripped wav, ogg, or flac tracks.
 beatdown.desktop and launch-beatdown.sh stay together for KDE and for Steam.
+install-steam-shortcut.sh registers a non-Steam shortcut and backs up shortcuts.vdf.
 Options (music, sfx, skip intro, scale, FPS) are saved under the XDG config dir.
 See DEVICE.md for the InputPlumber rear-button setup and a --bench measurement.
 EOF

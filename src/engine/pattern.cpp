@@ -42,8 +42,9 @@ void DrawOskInternal(Framebuffer& fb, const Osk& osk) {
 
   constexpr int cols = Osk::kCols;
   constexpr int rows = Osk::kRows;
+  constexpr int kLegendH = 16;
   const int grid_top = panel_top + 28;
-  const int grid_h = panel_bottom - grid_top - 6;
+  const int grid_h = panel_bottom - grid_top - kLegendH - 4;
   const int cell_w = (fb.width() - 16) / cols;
   const int cell_h = grid_h / rows;
   if (cell_w < 4 || cell_h < 4) {
@@ -66,6 +67,9 @@ void DrawOskInternal(Framebuffer& fb, const Osk& osk) {
       DrawText(fb, tx, ty, label, focus ? Color{20, 16, 8, 255} : kInk, scale);
     }
   }
+  const int legend_w = TextWidth(Osk::kLegend, 1);
+  const int legend_x = legend_w < fb.width() ? (fb.width() - legend_w) / 2 : 8;
+  DrawText(fb, legend_x, panel_bottom - kLegendH + 2, Osk::kLegend, kInk, 1);
 }
 
 void DrawMenuInternal(Framebuffer& fb, const MenuView& menu) {

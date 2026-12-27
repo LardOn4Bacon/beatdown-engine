@@ -42,3 +42,5 @@ toolbox run --container beatdown-setup -- sudo dnf install -y unshield flac geni
 `sudo` inside toolbox does not ask for a password. The cabinet is then unpacked with `toolbox run --container beatdown-setup -- unshield ...`. Toolbox only shares the home directory, so the install directory has to be under `$HOME` (the default is).
 
 `--no-toolbox` skips the container and prints those commands. The same text is printed when `unshield` and `toolbox` are both missing.
+
+`--steam` registers Beatdown as a non-Steam shortcut after the disc setup. The same job is `install-steam-shortcut.sh` in the bundle. It needs python3, backs up `shortcuts.vdf`, and a second run does not add a second Beatdown entry. Open Steam once first so a userdata folder exists.

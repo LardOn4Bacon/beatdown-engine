@@ -86,24 +86,31 @@ jobs:
       - name: Disc setup script
         run: |
           set -eu
-          shellcheck -s sh packaging/setup-from-disc.sh
+          shellcheck -s sh packaging/setup-from-disc.sh launch-beatdown.sh launch-beatdown-gamescope.sh packaging/install-steam-shortcut.sh
           dash -n packaging/setup-from-disc.sh
+          dash -n launch-beatdown.sh
+          dash -n launch-beatdown-gamescope.sh
+          dash -n packaging/install-steam-shortcut.sh
+          python3 -m py_compile packaging/steam_shortcut.py
           tests/setup_from_disc.sh
+          tests/steam_shortcut.sh
 
       - name: Package
         run: |
           set -eu
           mkdir -p dist/x86_64
           cp build/beatdown dist/x86_64/beatdown
-          cp launch-beatdown.sh packaging/setup-from-disc.sh config/bindings.cfg packaging/beatdown.desktop dist/x86_64/
+          cp launch-beatdown.sh launch-beatdown-gamescope.sh packaging/setup-from-disc.sh packaging/install-steam-shortcut.sh packaging/steam_shortcut.py config/bindings.cfg packaging/beatdown.desktop packaging/beatdown-gamescope.desktop dist/x86_64/
           cp beatdown.conf.example dist/x86_64/beatdown.conf.example
           cp docs/DEVICE.md dist/x86_64/DEVICE.md
-          chmod +x dist/x86_64/launch-beatdown.sh dist/x86_64/setup-from-disc.sh dist/x86_64/beatdown
+          chmod +x dist/x86_64/launch-beatdown.sh dist/x86_64/launch-beatdown-gamescope.sh dist/x86_64/setup-from-disc.sh dist/x86_64/install-steam-shortcut.sh dist/x86_64/beatdown
           tar -C dist/x86_64 -czf dist/beatdown-linux-x86_64.tar.gz .
           tar -tzf dist/beatdown-linux-x86_64.tar.gz | grep -q 'beatdown.conf.example'
           tar -tzf dist/beatdown-linux-x86_64.tar.gz | grep -qE '(^|/)setup-from-disc\.sh$'
+          tar -tzf dist/beatdown-linux-x86_64.tar.gz | grep -qE '(^|/)launch-beatdown-gamescope\.sh$'
+          tar -tzf dist/beatdown-linux-x86_64.tar.gz | grep -qE '(^|/)install-steam-shortcut\.sh$'
           tar -tvzf dist/beatdown-linux-x86_64.tar.gz | grep -E '(^|/)setup-from-disc\.sh$' | grep -q 'r.x'
-          desktop-file-validate packaging/beatdown.desktop dist/x86_64/beatdown.desktop
+          desktop-file-validate packaging/beatdown.desktop dist/x86_64/beatdown.desktop packaging/beatdown-gamescope.desktop dist/x86_64/beatdown-gamescope.desktop
 
       - name: Upload headless screenshot
         uses: actions/upload-artifact@v4

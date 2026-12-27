@@ -55,6 +55,8 @@ options:
                   folder this script is in, else the current folder)
   --wav           keep music as wav even if a flac encoder is installed
   --no-desktop    do not install the KDE/desktop launcher entry
+  --steam         register Beatdown as a Steam non-Steam shortcut. Backs up
+                  shortcuts.vdf first and leaves other shortcuts alone.
   --no-toolbox    do not create or use the beatdown-setup toolbox when unshield
                   is missing. Prints the dnf command instead.
   --skip-data     test-only: do not unpack DATA1.CAB. Movies, music and
@@ -66,6 +68,7 @@ USAGE
 
 KEEP_WAV=0
 DESKTOP=1
+STEAM=0
 SKIP_DATA=0
 NO_TOOLBOX=0
 BUNDLE=
@@ -75,6 +78,7 @@ while [ $# -gt 0 ]; do
     --bundle) [ $# -ge 2 ] || die "--bundle needs a folder"; BUNDLE=$2; shift 2 ;;
     --wav) KEEP_WAV=1; shift ;;
     --no-desktop) DESKTOP=0; shift ;;
+    --steam) STEAM=1; shift ;;
     --no-toolbox) NO_TOOLBOX=1; shift ;;
     --skip-data) SKIP_DATA=1; shift ;;
     --) shift; break ;;
@@ -666,21 +670,41 @@ DESK
 fi
 
 chmod +x "$BUNDLE/launch-beatdown.sh" 2>/dev/null || true
+chmod +x "$BUNDLE/launch-beatdown-gamescope.sh" 2>/dev/null || true
+chmod +x "$BUNDLE/install-steam-shortcut.sh" 2>/dev/null || true
+
+if [ "$STEAM" -eq 1 ]; then
+  steam_helper=
+  if [ -f "$BUNDLE/install-steam-shortcut.sh" ]; then
+    steam_helper="$BUNDLE/install-steam-shortcut.sh"
+  elif [ -f "$SELF_DIR/install-steam-shortcut.sh" ]; then
+    steam_helper="$SELF_DIR/install-steam-shortcut.sh"
+  fi
+  if [ -n "$steam_helper" ]; then
+    if sh "$steam_helper" --bundle "$BUNDLE"; then
+      say "steam:   registered Beatdown as a non-Steam shortcut"
+    else
+      warn "Steam shortcut was not registered. Open Steam once, then run:"
+      warn "  $steam_helper --bundle $BUNDLE"
+    fi
+  else
+    warn "install-steam-shortcut.sh is missing, so the Steam shortcut was not written"
+  fi
+fi
 
 cat <<DONE
 
 done. your game is set up under $INSTALL
 
 to play from Steam / Game Mode on the Retroid Pocket 6:
-  1. switch to Desktop Mode and open Steam.
-  2. Games > Add a Non-Steam Game to My Library > Browse.
-  3. change the file filter to "All Files" and pick:
-       $BUNDLE/launch-beatdown.sh
-     then Add Selected Programs.
-  4. right-click it in the library > Properties: set START IN to
-       $BUNDLE
-     and the name to Beatdown.
-  5. back in Game Mode, Beatdown is under Non-Steam. no launch options needed.
+  1. switch to Desktop Mode and open Steam once so userdata exists.
+  2. register the shortcut (backs up shortcuts.vdf, leaves other games alone):
+       $BUNDLE/install-steam-shortcut.sh --bundle $BUNDLE
+     or re-run this script with --steam.
+  3. back in Game Mode, Beatdown is under Non-Steam. no launch options needed.
+     Steam starts launch-beatdown.sh inside Gamescope. The script asks SDL
+     for Wayland and uses the 1920x1080 drawable (640x480 at 2x, letterboxed).
 
 or from a terminal:  $BUNDLE/launch-beatdown.sh
+Game Mode helper:    $BUNDLE/launch-beatdown-gamescope.sh
 DONE

@@ -14,8 +14,12 @@ readelf -d /tmp/stage/beatdown | grep -F -q '$ORIGIN'
 test -f /tmp/stage/libSDL2-2.0.so.0
 test ! -L /tmp/stage/libSDL2-2.0.so.0
 test -x /tmp/stage/launch-beatdown.sh
+test -x /tmp/stage/launch-beatdown-gamescope.sh
 test -x /tmp/stage/setup-from-disc.sh
+test -x /tmp/stage/install-steam-shortcut.sh
+test -f /tmp/stage/steam_shortcut.py
 test -f /tmp/stage/beatdown.desktop
+test -f /tmp/stage/beatdown-gamescope.desktop
 test -f /tmp/stage/bindings.cfg
 test -f /tmp/stage/beatdown.conf.example
 

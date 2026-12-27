@@ -8,12 +8,26 @@ constexpr const char* kCells[Osk::kRows][Osk::kCols] = {
     {"K", "L", "M", "N", "O", "P", "Q", "R", "S", "T"},
     {"U", "V", "W", "X", "Y", "Z", "0", "1", "2", "3"},
     {"4", "5", "6", "7", "8", "9", ".", "-", "_", "SPC"},
-    {"BKSP", "", "", "", "", "", "", "", "", "DONE"},
+    {"BKSP", "CLEAR", "", "", "", "", "", "", "", "DONE"},
 };
+
+constexpr size_t kMaxChars = 64;
 
 } // namespace
 
-void Osk::Toggle() { open = !open; }
+void Osk::Toggle() {
+  if (open) {
+    Close();
+  } else {
+    Open();
+  }
+}
+
+void Osk::Open() {
+  open = true;
+  col = 0;
+  row = 0;
+}
 
 void Osk::Close() { open = false; }
 
@@ -62,6 +76,32 @@ OskResult Osk::Backspace() {
   return OskResult::Close;
 }
 
+OskResult Osk::Space() {
+  if (!open) {
+    return OskResult::None;
+  }
+  if (text.size() < kMaxChars) {
+    text.push_back(' ');
+  }
+  return OskResult::Append;
+}
+
+OskResult Osk::Clear() {
+  if (!open) {
+    return OskResult::None;
+  }
+  text.clear();
+  return OskResult::Backspace;
+}
+
+OskResult Osk::Confirm() {
+  if (!open) {
+    return OskResult::None;
+  }
+  open = false;
+  return OskResult::Close;
+}
+
 OskResult Osk::Activate() {
   if (!open) {
     return OskResult::None;
@@ -70,18 +110,17 @@ OskResult Osk::Activate() {
   if (label == "BKSP") {
     return Backspace();
   }
+  if (label == "CLEAR") {
+    return Clear();
+  }
   if (label == "DONE") {
-    open = false;
-    return OskResult::Close;
+    return Confirm();
   }
   if (label == "SPC") {
-    if (text.size() < 64) {
-      text.push_back(' ');
-    }
-    return OskResult::Append;
+    return Space();
   }
   if (label.size() == 1) {
-    if (text.size() < 64) {
+    if (text.size() < kMaxChars) {
       text.push_back(label.front());
     }
     return OskResult::Append;
