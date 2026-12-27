@@ -69,7 +69,12 @@ cp "$vdf" "$work/shortcuts.original"
   fail "first install failed"
 }
 [ -f "$vdf.bak" ] || fail "shortcuts.vdf.bak was not written"
-cmp -s "$vdf.bak" "$work/shortcuts.original" || fail "backup is not the original shortcuts.vdf"
+python3 - "$vdf.bak" "$work/shortcuts.original" <<'PY' || fail "backup is not the original shortcuts.vdf"
+from pathlib import Path
+import sys
+left, right = Path(sys.argv[1]).read_bytes(), Path(sys.argv[2]).read_bytes()
+raise SystemExit(0 if left == right else 1)
+PY
 
 python3 - "$root" "$vdf" "$bundle" <<'PY'
 import importlib.util
