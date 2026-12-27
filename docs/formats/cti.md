@@ -40,7 +40,7 @@ time instead of storing it. See [lut.md](lut.md).
 | off | type | field |
 |---|---|---|
 | 0 | u8 | layer count, 0..5. 0 = unused slot |
-| 1 | u8 | runtime scratch. The engine writes it during drawing. 0 in the file |
+| 1 | u8 | runtime marker. 0 in the file. The view builder `0x416480` clears it on the cell's own def and sets it to 1 on def id+1 when the cell is drawn with its alternate def. The sight tracer `0x420a60` reads it on the cell's own def (see [../rules/pathing.md](../rules/pathing.md) section 1) |
 | 2 | u8 | object/unit y lift. A unit or object in this cell is placed this many px above the row's y (values 0, 60-115, 185). **Guess:** it is the anchor offset that puts an 84x90 sprite's feet on the diamond. The unit draw path would confirm it |
 | 3 | u8 | 0 |
 | 4 | u16 | flags (below) |

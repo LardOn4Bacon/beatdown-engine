@@ -123,16 +123,16 @@ The unit blitter (`0x41f2b0`) picks the action from the state byte:
 The frame is +0x8f and the facing is +0x8d. Frame timing per type comes from
 the unit-type table (see Rules below).
 
-### Neutral types (from the sprite sheet and shipped data, **guess** on names)
+### Neutral types (from the sprite sheet and shipped data; 15 and 17 named from the exe, see [../rules/units.md](../rules/units.md))
 
 | type | look | max hp in maps | slots used |
 |---|---|---|---|
 | 10 | grey-clothed man | 280 | 136-175 |
 | 11, 12, 13 | civilians | 50-60 (higher for story targets) | 128-175 |
 | 14 | woman in a red dress (hooker) | 60 | 168-175 |
-| 15 | white shirt | 32000 | 184-199 |
+| 15 | chemist (white shirt) | 32000 | 184-199 |
 | 16 | police officer | 160-300 | 200-215 |
-| 17 | (unnamed) | 32000 | 128-135 |
+| 17 | ammo clerk | 32000 | 128-135 |
 
 32000 hp effectively means unkillable.
 
@@ -164,9 +164,8 @@ The list ends at the first entry whose `left` is <= 0.
   (right and bottom edges are outside). The unit AI target search (`0x421310`,
   within 6 cells) only accepts targets inside an S rectangle of kind 5.
   Kinds seen: 0-7, mostly 5. In "Protection" the market that must be defended,
-  `(51,68)-(56,75)`, holds the reach cell and has kind 4. **Guess:** kind =
-  building or room type (house, store, ...). The AI code that branches on the
-  other kinds would confirm it.
+  `(51,68)-(56,75)`, holds the reach cell and has kind 4. No code reads any kind except 5: the kind array is referenced once in the
+  exe, in the cop trespass test `0x421290` (see [../rules/ai.md](../rules/ai.md) section 5). From the shipped maps, kinds 0-3 are the home rectangles of gangs 0-3, kind 6 holds the ammo clerks (type 17), and kinds 4 and 5 hold pedestrians. The names of the other kinds are a guess.
 
 The count of S entries is kept at `0x4537f4`. Saved games store R and S
 verbatim.
